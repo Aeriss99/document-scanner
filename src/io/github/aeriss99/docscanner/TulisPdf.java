@@ -104,12 +104,21 @@ public final class TulisPdf {
         return s.append(">").toString();
     }
 
-    public void tambah(byte[] jpeg, int w, int h) throws IOException {
+    public void tambah(byte[] jpeg, int w, int h) throws IOException { tambah(jpeg, w, h, 0, false); }
+
+    /** lebarMm > 0: gambar dicetak pada lebar nyata itu. diA4: taruh di tengah lembar A4, selain itu halaman seukuran gambar. */
+    public void tambah(byte[] jpeg, int w, int h, double lebarMm, boolean diA4) throws IOException {
         boolean rebah = w > h;
         double pw = rebah ? A4_PANJANG : A4_PENDEK, ph = rebah ? A4_PENDEK : A4_PANJANG;
         double k = Math.min(pw / w, ph / h), gw = w * k, gh = h * k;
         // Gambar yang rasionya jauh dari A4 dipasang di halaman seukuran gambarnya sendiri.
         if (gw < pw * 0.93 || gh < ph * 0.93) { pw = gw; ph = gh; }
+        if (lebarMm > 0) {
+            gw = lebarMm * 72 / 25.4;
+            gh = gw * h / w;
+            pw = diA4 ? A4_PENDEK : gw;
+            ph = diA4 ? A4_PANJANG : gh;
+        }
         int gambar = mulai();
         jpeg = sandikan(jpeg, gambar);
         tulis("<</Type/XObject/Subtype/Image/Width " + w + "/Height " + h

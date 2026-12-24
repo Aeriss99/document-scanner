@@ -17,9 +17,13 @@ import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
 
-/** Satu dokumen = satu folder berisi nama.txt dan hal_0001.jpg, hal_0002.jpg, dan seterusnya. */
+/**
+ * Satu dokumen = satu folder berisi nama.txt dan hal_0001.jpg, hal_0002.jpg, dan seterusnya.
+ * Halaman kartu identitas bernama hal_0001_kartu.jpg; di PDF ukurannya sama dengan kartu asli.
+ */
 final class Dokumen {
     static final int ASLI = 0, SEDANG = 1, KECIL = 2;
+    static final double TINGGI_KARTU = 53.98; // mm, ukuran KTP dan SIM; lebarnya mengikuti gambar (satu atau dua sisi)
     static final int BATAS_KECIL = 300 * 1000;
 
     final File folder;
@@ -76,27 +80,33 @@ final class Dokumen {
         return r;
     }
 
-    private File berikutnya() {
+    static boolean kartu(File f) { return f.getName().endsWith("_kartu.jpg"); }
+
+    private File berikutnya(boolean kartu) {
         List<File> h = halaman();
         int n = h.isEmpty() ? 0 : Integer.parseInt(h.get(h.size() - 1).getName().substring(4, 8));
-        return new File(folder, String.format(java.util.Locale.US, "hal_%04d.jpg", n + 1));
+        return new File(folder, String.format(java.util.Locale.US, "hal_%04d" + (kartu ? "_kartu" : "") + ".jpg", n + 1));
     }
 
-    void tambah(Bitmap b) throws IOException {
-        File jadi = berikutnya(), sementara = new File(folder, "sementara");
+    void tambah(Bitmap b) throws IOException { tambah(b, false); }
+
+    void tambah(Bitmap b, boolean kartu) throws IOException {
+        File jadi = berikutnya(kartu), sementara = new File(folder, "sementara");
         OutputStream o = new BufferedOutputStream(new FileOutputStream(sementara));
         try { b.compress(Bitmap.CompressFormat.JPEG, 93, o); } finally { o.close(); }
         if (!sementara.renameTo(jadi)) throw new IOException("Halaman tidak tersimpan");
     }
 
-    /** Menukar isi dua halaman. */
+    /** Menukar urutan dua halaman; penanda kartu ikut pindah. */
     static void tukar(File a, File b) throws IOException {
-        File t = new File(a.getParentFile(), "tukar");
-        if (!a.renameTo(t) || !b.renameTo(a) || !t.renameTo(b)) throw new IOException("Urutan gagal diubah");
+        File d = a.getParentFile(), t = new File(d, "tukar");
+        String na = a.getName().substring(0, 8), nb = b.getName().substring(0, 8);
+        File ab = new File(d, nb + a.getName().substring(8)), ba = new File(d, na + b.getName().substring(8));
+        if (!a.renameTo(t) || !b.renameTo(ba) || !t.renameTo(ab)) throw new IOException("Urutan gagal diubah");
     }
 
     void salinDari(Dokumen lain) throws IOException {
-        for (File f : lain.halaman()) salin(new FileInputStream(f), new FileOutputStream(berikutnya()));
+        for (File f : lain.halaman()) salin(new FileInputStream(f), new FileOutputStream(berikutnya(kartu(f))));
     }
 
     void hapus() {
@@ -110,19 +120,25 @@ final class Dokumen {
         synchronized (Dokumen.class) { return buatPdf(c, ukuran, sandi); }
     }
 
+    /** Untuk printer: kartu ditaruh di tengah A4 supaya tercetak pada ukuran asli, tidak dibesarkan printer. */
+    File pdfCetak(File f) throws IOException {
+        synchronized (Dokumen.class) { tulisPdf(f, 0, 0, null, true); }
+        return f;
+    }
+
     private File buatPdf(Context c, int ukuran, String sandi) throws IOException {
         String aman = nama().replaceAll("[^\\p{L}\\p{N} _-]", "").trim();
         File f = new File(Penyedia.folder(c), (aman.isEmpty() ? "Dokumen" : aman) + ".pdf");
-        if (ukuran == ASLI) tulisPdf(f, 0, 0, sandi);
-        else if (ukuran == SEDANG) tulisPdf(f, 1754, 72, sandi);
+        if (ukuran == ASLI) tulisPdf(f, 0, 0, sandi, false);
+        else if (ukuran == SEDANG) tulisPdf(f, 1754, 72, sandi, false);
         else {
             int[][] coba = {{1600, 60}, {1400, 50}, {1240, 42}, {1100, 34}, {960, 26}};
-            for (int[] k : coba) { tulisPdf(f, k[0], k[1], sandi); if (f.length() <= BATAS_KECIL) break; }
+            for (int[] k : coba) { tulisPdf(f, k[0], k[1], sandi, false); if (f.length() <= BATAS_KECIL) break; }
         }
         return f;
     }
 
-    private void tulisPdf(File f, int sisi, int mutu, String sandi) throws IOException {
+    private void tulisPdf(File f, int sisi, int mutu, String sandi, boolean cetak) throws IOException {
         OutputStream o = new BufferedOutputStream(new FileOutputStream(f));
         try {
             TulisPdf p = new TulisPdf(o, sandi);
@@ -131,7 +147,7 @@ final class Dokumen {
                     BitmapFactory.Options u = new BitmapFactory.Options();
                     u.inJustDecodeBounds = true;
                     BitmapFactory.decodeFile(h.getPath(), u);
-                    p.tambah(baca(h), u.outWidth, u.outHeight);
+                    p.tambah(baca(h), u.outWidth, u.outHeight, kartu(h) ? TINGGI_KARTU * u.outWidth / u.outHeight : 0, cetak);
                     continue;
                 }
                 Bitmap b = BitmapFactory.decodeFile(h.getPath());
@@ -140,7 +156,7 @@ final class Dokumen {
                 Bitmap s = Bitmap.createScaledBitmap(b, Math.max(1, Math.round(b.getWidth() * k)), Math.max(1, Math.round(b.getHeight() * k)), true);
                 ByteArrayOutputStream j = new ByteArrayOutputStream();
                 s.compress(Bitmap.CompressFormat.JPEG, mutu, j);
-                p.tambah(j.toByteArray(), s.getWidth(), s.getHeight());
+                p.tambah(j.toByteArray(), s.getWidth(), s.getHeight(), kartu(h) ? TINGGI_KARTU * s.getWidth() / s.getHeight() : 0, cetak);
                 if (s != b) s.recycle();
                 b.recycle();
             }

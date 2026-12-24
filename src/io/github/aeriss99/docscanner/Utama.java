@@ -43,8 +43,8 @@ import java.util.List;
 
 /** Semua layar aplikasi. Satu Activity, tiap layar satu metode. */
 public class Utama extends Dasar {
-    private static final int MINTA_KAMERA = 1, MINTA_GALERI = 2, MINTA_SIMPAN = 3;
-    private static final int BERANDA = 0, SEMUA = 1, POTONG = 2, FILTER = 3, CORET = 4, KTP = 5, DETAIL = 6, ATUR = 7;
+    private static final int MINTA_KAMERA = 1, MINTA_GALERI = 2, MINTA_SIMPAN = 3, MINTA_IZIN = 4, MINTA_GABUNG = 5, MINTA_KOMPRES = 6;
+    private static final int BERANDA = 0, SEMUA = 1, POTONG = 2, FILTER = 3, CORET = 4, KTP = 5, DETAIL = 6, ATUR = 7, KAMERA = 8, GABUNG = 9;
 
     private int layar = BERANDA;
 
@@ -59,6 +59,13 @@ public class Utama extends Dasar {
     private boolean dicoret;
     private float letakBanding = 0.42f;
     private String tulisanLain = "", sandi;
+    private KameraView kamera;
+    private boolean lampu, otomatis = true, aktif;
+    private long ukuranAwal;
+
+    /** Satu baris di layar Gabung: hasil scan, atau file dari HP. */
+    private static class Bahan { Dokumen dok; Uri uri; String nama; }
+    private final ArrayList<Bahan> bahan = new ArrayList<Bahan>();
 
     // ================================================================ siklus hidup
 
@@ -85,6 +92,23 @@ public class Utama extends Dasar {
         b.putBoolean("ktp", modeKtp);
     }
 
+    @Override protected void onResume() {
+        super.onResume();
+        aktif = true;
+        if (layar == KAMERA && kamera != null) kamera.mulai();
+    }
+
+    @Override protected void onPause() {
+        aktif = false;
+        if (kamera != null) kamera.berhenti();
+        super.onPause();
+    }
+
+    @Override void tampil(View v, int warnaStatus, boolean ikonGelap) {
+        if (layar != KAMERA && kamera != null) { kamera.berhenti(); kamera = null; }
+        super.tampil(v, warnaStatus, ikonGelap);
+    }
+
     @Override public void onBackPressed() {
         if (sibuk) return;
         switch (layar) {
@@ -94,6 +118,7 @@ public class Utama extends Dasar {
             case FILTER: case KTP:
                 tanya(getString(R.string.buang), R.string.buang_ya, new Runnable() { public void run() { keluar(); } });
                 break;
+            case KAMERA: keluar(); break;
             case POTONG: if (lurus != null && !modeKtp) layarFilter(); else keluar(); break;
             default: beranda();
         }
@@ -108,6 +133,7 @@ public class Utama extends Dasar {
 
     @Override void saatGagal() {
         if (layar == BERANDA) beranda();
+        else if (layar == KAMERA) layarKamera();
         else if (layar == FILTER && tersaring == null) keluar();
     }
 
@@ -115,7 +141,11 @@ public class Utama extends Dasar {
 
     private void buangGambar() { foto = null; lurus = null; tersaring = null; ktpBelakang = null; dicoret = false; }
 
+    private void buangFoto() { foto = null; lurus = null; tersaring = null; dicoret = false; }
+
     private void mulaiBaru() {
+        ukuranAwal = 0;
+        bahan.clear();
         folderDokumen = null;
         ktpDepan = null;
         modeKtp = false;
@@ -165,7 +195,7 @@ public class Utama extends Dasar {
         LinearLayout pintas = baris();
         pintas.setGravity(Gravity.TOP);
         pintas.addView(aksi(R.drawable.ic_galeri, getString(R.string.galeri), new Runnable() { public void run() { galeri(); } }), bagi(-2, 0, 0));
-        pintas.addView(aksi(R.drawable.ic_gabung, getString(R.string.gabung), new Runnable() { public void run() { gabung(); } }), bagi(-2, 0, 0));
+        pintas.addView(aksi(R.drawable.ic_gabung, getString(R.string.gabung), new Runnable() { public void run() { mulaiBaru(); gabung(); } }), bagi(-2, 0, 0));
         pintas.addView(aksi(R.drawable.ic_kompres, getString(R.string.kompres), new Runnable() { public void run() { kompres(); } }), bagi(-2, 0, 0));
         susun.addView(pintas, ukur(-1, -2, 20, 18, 20, 0));
 
@@ -218,7 +248,7 @@ public class Utama extends Dasar {
         n.setEllipsize(TextUtils.TruncateAt.END);
         u.addView(n, ukur(-1, -2, 2, 10, 2, 0));
         u.addView(teks(jumlah(h.size()), 13, REDUP, BIASA), ukur(-1, -2, 2, 1, 2, 4));
-        return tekan(u, 0, 20, new Runnable() { public void run() { sandi = null; ukuran = Dokumen.SEDANG; detail(d); } });
+        return tekan(u, 0, 20, new Runnable() { public void run() { sandi = null; ukuranAwal = 0; ukuran = Dokumen.SEDANG; detail(d); } });
     }
 
     private View denganNavigasi(View isi, boolean diBeranda) {
@@ -334,34 +364,99 @@ public class Utama extends Dasar {
         return n;
     }
 
-    private void kompres() {
+    private void pilihHasilScan(final Hasil h) {
         final List<Dokumen> d = Dokumen.semua(this);
-        if (d.isEmpty()) { pesan(R.string.butuh_dok); return; }
+        if (d.isEmpty()) { pesan(R.string.kosong); return; }
         new AlertDialog.Builder(this).setTitle(R.string.pilih_dok).setNegativeButton(R.string.batal, null)
-                .setItems(daftarNama(d), new DialogInterface.OnClickListener() { public void onClick(DialogInterface x, int i) {
-                    ukuran = Dokumen.KECIL;
-                    sandi = null;
-                    detail(d.get(i));
+                .setItems(daftarNama(d), new DialogInterface.OnClickListener() { public void onClick(DialogInterface x, int i) { h.siap(d.get(i)); } }).show();
+    }
+
+    private void pilihFile(boolean banyak, int kode) {
+        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        i.addCategory(Intent.CATEGORY_OPENABLE);
+        i.setType("*/*");
+        i.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"application/pdf", "image/*"});
+        i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, banyak);
+        buka(i, kode, R.string.g_file);
+    }
+
+    private void kompres() {
+        mulaiBaru();
+        new AlertDialog.Builder(this).setTitle(R.string.kompres_ket).setNegativeButton(R.string.batal, null)
+                .setItems(new String[]{getString(R.string.file_hp), getString(R.string.dok_app)}, new DialogInterface.OnClickListener() { public void onClick(DialogInterface x, int i) {
+                    if (i == 0) { pilihFile(false, MINTA_KOMPRES); return; }
+                    pilihHasilScan(new Hasil() { public void siap(Object o) { ukuran = Dokumen.KECIL; sandi = null; detail((Dokumen) o); } });
                 } }).show();
     }
 
+    private void kompresFile(final Uri u) {
+        final Bahan b = bahanDari(u);
+        kerja(R.string.p_impor, new Kerja() { public Object kerjakan() throws Exception {
+            Dokumen d = Dokumen.baru(Utama.this, b.nama);
+            try { return new Object[]{d, Impor.masukkan(Utama.this, u, d)}; }
+            catch (Exception e) { d.hapus(); throw e; }
+        } }, new Hasil() { public void siap(Object o) {
+            ukuran = Dokumen.KECIL;
+            sandi = null;
+            ukuranAwal = (Long) ((Object[]) o)[1];
+            detail((Dokumen) ((Object[]) o)[0]);
+        } });
+    }
+
+    private Bahan bahanDari(Uri u) {
+        Bahan b = new Bahan();
+        b.uri = u;
+        b.nama = Impor.nama(this, u);
+        return b;
+    }
+
     private void gabung() {
-        final List<Dokumen> d = Dokumen.semua(this);
-        if (d.size() < 2) { pesan(R.string.butuh_2); return; }
-        final ArrayList<Integer> pilih = new ArrayList<Integer>();
-        new AlertDialog.Builder(this).setTitle(R.string.pilih_urut)
-                .setMultiChoiceItems(daftarNama(d), null, new DialogInterface.OnMultiChoiceClickListener() {
-                    public void onClick(DialogInterface x, int i, boolean ya) { if (ya) pilih.add(i); else pilih.remove(Integer.valueOf(i)); }
-                })
-                .setNegativeButton(R.string.batal, null)
-                .setPositiveButton(R.string.gabung, klik(new Runnable() { public void run() {
-                    if (pilih.size() < 2) { pesan(R.string.pilih_2); return; }
-                    kerja(R.string.p_tunggu, new Kerja() { public Object kerjakan() throws Exception {
-                        Dokumen baru = Dokumen.baru(Utama.this, namaBaru(R.string.nama_gabung));
-                        for (int p : pilih) baru.salinDari(d.get(p));
-                        return baru;
-                    } }, new Hasil() { public void siap(Object o) { sandi = null; detail((Dokumen) o); } });
-                } })).show();
+        layar = GABUNG;
+        LinearLayout v = tumpuk(PUTIH);
+        v.addView(kepala(getString(R.string.gabung), null, null));
+        v.addView(teks(R.string.gabung_ket, 15, REDUP, BIASA), ukur(-1, -2, 20, 0, 20, 14));
+        LinearLayout t = baris();
+        t.addView(aksi(R.drawable.ic_folder, getString(R.string.file_hp), new Runnable() { public void run() { pilihFile(true, MINTA_GABUNG); } }), bagi(-2, 0, 0));
+        t.addView(aksi(R.drawable.ic_scan, getString(R.string.dok_app), new Runnable() { public void run() {
+            pilihHasilScan(new Hasil() { public void siap(Object o) {
+                Bahan b = new Bahan();
+                b.dok = (Dokumen) o;
+                b.nama = b.dok.nama();
+                bahan.add(b);
+                gabung();
+            } });
+        } }), bagi(-2, 0, 0));
+        v.addView(t, ukur(-1, -2, 20, 0, 20, 14));
+        LinearLayout isi = tumpuk(0);
+        isi.setPadding(dp(20), 0, dp(20), dp(16));
+        for (int i = 0; i < bahan.size(); i++) {
+            final int n = i;
+            LinearLayout b = baris();
+            b.setBackground(bidang(MUDA, 18));
+            b.setPadding(dp(16), dp(8), dp(6), dp(8));
+            TextView nm = teks((i + 1) + ".  " + bahan.get(i).nama, 15, TINTA, TEBAL);
+            nm.setMaxLines(2);
+            nm.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+            b.addView(nm, bagi(-2, 0, 4));
+            if (i > 0) b.addView(bulat(R.drawable.ic_naik, R.string.naik, 0, BIRU, 22, new Runnable() { public void run() { bahan.add(n - 1, bahan.remove(n)); gabung(); } }), ukur(44, 44, 0, 0, 0, 0));
+            b.addView(bulat(R.drawable.ic_tutup, R.string.hapus, 0, REDUP, 22, new Runnable() { public void run() { bahan.remove(n); gabung(); } }), ukur(44, 44, 0, 0, 0, 0));
+            isi.addView(b, ukur(-1, -2, 0, 0, 0, 8));
+        }
+        ScrollView g = new ScrollView(this);
+        g.addView(isi);
+        v.addView(g, sisa());
+        if (bahan.size() > 1) v.addView(utama(getString(R.string.gabung_n, bahan.size()), R.drawable.ic_gabung, new Runnable() { public void run() { jalankanGabung(); } }), ukur(-1, 60, 20, 8, 20, 20));
+        tampil(v, PUTIH, true);
+    }
+
+    private void jalankanGabung() {
+        final ArrayList<Bahan> b = new ArrayList<Bahan>(bahan);
+        kerja(R.string.p_impor, new Kerja() { public Object kerjakan() throws Exception {
+            Dokumen d = Dokumen.baru(Utama.this, namaBaru(R.string.nama_gabung));
+            try { for (Bahan x : b) if (x.dok != null) d.salinDari(x.dok); else Impor.masukkan(Utama.this, x.uri, d); }
+            catch (Exception e) { d.hapus(); throw e; }
+            return d;
+        } }, new Hasil() { public void siap(Object o) { mulaiBaru(); sandi = null; ukuran = Dokumen.SEDANG; detail((Dokumen) o); } });
     }
 
     private String namaBaru(int pola) { return getString(pola, tanggal(System.currentTimeMillis(), "d MMM yyyy HH.mm")); }
@@ -371,11 +466,131 @@ public class Utama extends Dasar {
     private void mulaiKtp() {
         mulaiBaru();
         modeKtp = true;
-        new AlertDialog.Builder(this).setTitle(R.string.scan_ktp).setMessage(R.string.ktp_mulai).setNegativeButton(R.string.batal, null)
-                .setPositiveButton(R.string.foto_depan, klik(new Runnable() { public void run() { kamera(); } })).show();
+        kamera();
     }
 
     private void kamera() {
+        if (checkSelfPermission(android.Manifest.permission.CAMERA) == android.content.pm.PackageManager.PERMISSION_GRANTED) layarKamera();
+        else requestPermissions(new String[]{android.Manifest.permission.CAMERA}, MINTA_IZIN);
+    }
+
+    @Override public void onRequestPermissionsResult(int kode, String[] izin, int[] hasil) {
+        if (kode != MINTA_IZIN) return;
+        if (hasil.length > 0 && hasil[0] == android.content.pm.PackageManager.PERMISSION_GRANTED) { layarKamera(); return; }
+        new AlertDialog.Builder(this).setMessage(R.string.izin_kamera).setNegativeButton(R.string.batal, null)
+                .setPositiveButton(R.string.buka_atur, klik(new Runnable() { public void run() {
+                    buka(new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", getPackageName(), null)), 0, R.string.g_umum);
+                } })).show();
+    }
+
+    private void layarKamera() {
+        layar = KAMERA;
+        buangFoto();
+        if (kamera != null) kamera.berhenti();
+        FrameLayout v = new FrameLayout(this);
+        v.setBackgroundColor(TINTA);
+        LinearLayout l = tumpuk(0);
+
+        FrameLayout bidik = new FrameLayout(this);
+        final TextView pil = tengah(teks(modeKtp ? R.string.k_cari_ktp : R.string.k_cari, 14, TINTA, TEBAL));
+        final View tombolLampu = bulat(R.drawable.ic_kilat, R.string.lampu, lampu ? KUNING : 0xb811163a, lampu ? TINTA : PUTIH, 22, null);
+        tombolLampu.setOnClickListener(new View.OnClickListener() { public void onClick(View x) {
+            lampu = !lampu;
+            ((ImageView) x).setColorFilter(lampu ? TINTA : PUTIH);
+            x.setBackground(bidang(lampu ? KUNING : 0xb811163a, 22));
+            if (kamera != null) kamera.lampu(lampu);
+        } });
+        kamera = new KameraView(this, modeKtp ? ktpDepan != null : folderDokumen != null, new KameraView.Pendengar() {
+            public void keadaan(int k) {
+                if (k == GANTI) { pil.setText(modeKtp ? R.string.k_balik : R.string.k_ganti); return; }
+                pil.setText(k == CARI ? (modeKtp ? R.string.k_cari_ktp : R.string.k_cari) : k == TAHAN ? (otomatis ? R.string.k_tahan : R.string.ambil) : R.string.k_ambil);
+            }
+            public void siap(boolean ada) {
+                tombolLampu.setVisibility(ada ? View.VISIBLE : View.INVISIBLE);
+                if (ada && lampu) kamera.lampu(true);
+            }
+            public void foto(byte[] jpeg, float[] sudut) { if (!sibuk) terimaFoto(jpeg, sudut); }
+            public void gagal() { kamera = null; kameraBawaan(); }
+        });
+        kamera.otomatis(otomatis);
+        bidik.addView(kamera, new FrameLayout.LayoutParams(-1, -2));
+        pil.setBackground(bidang(KUNING, 18));
+        pil.setPadding(dp(16), dp(9), dp(16), dp(9));
+        bidik.addView(bulat(R.drawable.ic_tutup, R.string.tutup, 0xb811163a, PUTIH, 22, new Runnable() { public void run() { onBackPressed(); } }), letak(44, 44, Gravity.START | Gravity.TOP, 16, 14, 0, 0));
+        bidik.addView(pil, letak(-2, -2, Gravity.CENTER_HORIZONTAL | Gravity.TOP, 0, 17, 0, 0));
+        bidik.addView(tombolLampu, letak(44, 44, Gravity.END | Gravity.TOP, 0, 14, 16, 0));
+        l.addView(bidik, new LinearLayout.LayoutParams(-1, -2));
+
+        LinearLayout bawah = tumpuk(0);
+        bawah.setGravity(Gravity.CENTER);
+        LinearLayout tab = baris();
+        tab.setGravity(Gravity.CENTER);
+        if (modeKtp) {
+            tab.addView(pil(getString(ktpDepan == null ? R.string.ktp_depan : R.string.ktp_belakang), 0xff2a326b, PUTIH, new Runnable() { public void run() {} }), ukur(-2, 44, 4, 0, 4, 0));
+            if (ktpDepan != null) tab.addView(pil(getString(R.string.satu_sisi), KUNING, TINTA, new Runnable() { public void run() { ktpBelakang = null; tujuanKtp = 0; layarKtp(); } }), ukur(-2, 44, 4, 0, 4, 0));
+        } else if (folderDokumen == null) {
+            tab.addView(pil("KTP / ID", 0, 0xffc5cbef, new Runnable() { public void run() { mulaiKtp(); } }), ukur(-2, 44, 4, 0, 4, 0));
+            tab.addView(pil(getString(R.string.dokumen), 0xff2a326b, PUTIH, new Runnable() { public void run() {} }), ukur(-2, 44, 4, 0, 4, 0));
+        }
+        final TextView au = (TextView) pil(getString(otomatis ? R.string.auto : R.string.manual), 0, otomatis ? KUNING : 0xffc5cbef, null);
+        au.setOnClickListener(new View.OnClickListener() { public void onClick(View x) {
+            otomatis = !otomatis;
+            au.setText(otomatis ? R.string.auto : R.string.manual);
+            au.setTextColor(otomatis ? KUNING : 0xffc5cbef);
+            if (kamera != null) kamera.otomatis(otomatis);
+        } });
+        tab.addView(au, ukur(-2, 44, 4, 0, 4, 0));
+        bawah.addView(tab);
+        LinearLayout b = baris();
+        FrameLayout ki = new FrameLayout(this), te = new FrameLayout(this), ka = new FrameLayout(this);
+        if (!modeKtp && folderDokumen == null) ki.addView(bulat(R.drawable.ic_galeri, R.string.galeri, 0xff2a326b, PUTIH, 18, new Runnable() { public void run() { galeri(); } }), letak(54, 54, Gravity.CENTER, 0, 0, 0, 0));
+        View cincin = new View(this);
+        cincin.setBackground(bidang(PUTIH, 44));
+        te.addView(cincin, letak(88, 88, Gravity.CENTER, 0, 0, 0, 0));
+        View celah = new View(this);
+        celah.setBackground(bidang(TINTA, 40));
+        te.addView(celah, letak(80, 80, Gravity.CENTER, 0, 0, 0, 0));
+        View rana = new View(this);
+        rana.setContentDescription(getString(R.string.ambil));
+        te.addView(tekan(rana, KUNING, 35, new Runnable() { public void run() { if (kamera != null) kamera.potret(); } }), letak(70, 70, Gravity.CENTER, 0, 0, 0, 0));
+        if (folderDokumen != null && !modeKtp) {
+            List<File> h = dokumen().halaman();
+            if (!h.isEmpty()) {
+                ImageView g = new ImageView(this);
+                g.setBackgroundColor(PUTIH);
+                g.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                g.setContentDescription(jumlah(h.size()));
+                muat(g, h.get(h.size() - 1), 240);
+                g.setOnClickListener(new View.OnClickListener() { public void onClick(View x) { if (!sibuk) keluar(); } });
+                ka.addView(g, letak(48, 64, Gravity.CENTER, 0, 0, 0, 0));
+                TextView n = tengah(teks(String.valueOf(h.size()), 14, PUTIH, HITAM));
+                n.setBackground(bidang(BIRU, 13));
+                n.setMinWidth(dp(26));
+                ka.addView(n, letak(-2, 26, Gravity.CENTER, 26, 0, 0, 34 + 26));
+            }
+        }
+        b.addView(ki, bagi(92, 0, 0));
+        b.addView(te, bagi(92, 0, 0));
+        b.addView(ka, bagi(92, 0, 0));
+        bawah.addView(b, ukur(-1, -2, 16, 10, 16, 0));
+        l.addView(bawah, sisa());
+        v.addView(l, new FrameLayout.LayoutParams(-1, -1));
+        tampil(v, TINTA, false);
+        if (aktif) kamera.mulai();
+    }
+
+    private void terimaFoto(final byte[] jpeg, final float[] s) {
+        final File f = new File(Penyedia.folder(this), "kamera_" + System.currentTimeMillis() + ".jpg");
+        if (kamera != null) kamera.berhenti();
+        kerja(R.string.p_bersih, new Kerja() { public Object kerjakan() throws Exception {
+            FileOutputStream o = new FileOutputStream(f);
+            try { o.write(jpeg); } finally { o.close(); }
+            return null;
+        } }, new Hasil() { public void siap(Object o) { bacaFoto(f, s); } });
+    }
+
+    /** Cadangan kalau kamera sendiri tidak bisa dibuka di HP ini. */
+    private void kameraBawaan() {
         File f = new File(Penyedia.folder(this), "kamera_" + System.currentTimeMillis() + ".jpg");
         fotoKamera = f.getPath();
         Uri u = Penyedia.uri(f);
@@ -406,11 +621,17 @@ public class Utama extends Dasar {
             File f = fotoKamera == null ? null : new File(fotoKamera);
             if (hasil != RESULT_OK || f == null || f.length() == 0) {
                 if (f != null) f.delete();
-                if (modeKtp && ktpDepan != null) mintaBelakang();
-                else if (layar == BERANDA) mulaiBaru();
+                keluar();
                 return;
             }
-            bacaFoto(f);
+            bacaFoto(f, null);
+        } else if (kode == MINTA_GABUNG && hasil == RESULT_OK && data != null) {
+            ClipData c = data.getClipData();
+            if (c != null) for (int i = 0; i < c.getItemCount(); i++) bahan.add(bahanDari(c.getItemAt(i).getUri()));
+            else if (data.getData() != null) bahan.add(bahanDari(data.getData()));
+            gabung();
+        } else if (kode == MINTA_KOMPRES && hasil == RESULT_OK && data != null && data.getData() != null) {
+            kompresFile(data.getData());
         } else if (kode == MINTA_GALERI && hasil == RESULT_OK && data != null) {
             antrean.clear();
             ClipData c = data.getClipData();
@@ -438,12 +659,13 @@ public class Utama extends Dasar {
             if (i == null) throw new IOException(getString(R.string.g_foto));
             Dokumen.salin(i, new FileOutputStream(f));
             return f;
-        } }, new Hasil() { public void siap(Object o) { bacaFoto((File) o); } });
+        } }, new Hasil() { public void siap(Object o) { bacaFoto((File) o, null); } });
     }
 
-    private void bacaFoto(final File f) {
-        buangGambar();
-        kerja(R.string.p_tepi, new Kerja() { public Object kerjakan() throws Exception {
+    /** Membaca foto lalu langsung memotong. Layar sudut hanya muncul kalau tepinya tidak ketemu. */
+    private void bacaFoto(final File f, final float[] perkiraan) {
+        buangFoto();
+        kerja(R.string.p_bersih, new Kerja() { public Object kerjakan() throws Exception {
             BitmapFactory.Options o = new BitmapFactory.Options();
             o.inJustDecodeBounds = true;
             BitmapFactory.decodeFile(f.getPath(), o);
@@ -470,8 +692,16 @@ public class Utama extends Dasar {
             int w = b.getWidth(), h = b.getHeight();
             int[] px = new int[w * h];
             b.getPixels(px, 0, w, 0, 0, w, h);
-            return new Object[]{b, Mesin.cariSudut(px, w, h)};
-        } }, new Hasil() { public void siap(Object o) { foto = (Bitmap) ((Object[]) o)[0]; sudut = (float[]) ((Object[]) o)[1]; potong(); } });
+                        float[] q = Mesin.cariKertas(px, w, h);
+            if (q != null && q[8] < 0.40f) q = null;
+            if (q == null && perkiraan != null) { // pakai yang terlihat di pratinjau
+                q = new float[8];
+                for (int n = 0; n < 8; n++) q[n] = perkiraan[n] * (n % 2 == 0 ? w - 1 : h - 1);
+            }
+            return new Object[]{b, q == null ? Mesin.cariSudut(px, w, h) : java.util.Arrays.copyOf(q, 8), q != null};
+        } }, new Hasil() { public void siap(Object o) { foto = (Bitmap) ((Object[]) o)[0]; sudut = (float[]) ((Object[]) o)[1];
+            if ((Boolean) ((Object[]) o)[2]) luruskan(); else { pesan(R.string.tak_ketemu); potong(); }
+        } });
     }
 
     // ================================================================ potong
@@ -504,7 +734,7 @@ public class Utama extends Dasar {
             int w = foto.getWidth(), h = foto.getHeight();
             int[] u;
             if (modeKtp) {
-                int[] a = Mesin.ukuranHasil(q, 1348);
+                int[] a = Mesin.ukuranHasil(q, 1348); // 400 dpi
                 u = a[0] >= a[1] ? new int[]{1348, 850} : new int[]{850, 1348};
             } else u = Mesin.ukuranHasil(q, 2339);
             int[] px = new int[w * h];
@@ -533,19 +763,27 @@ public class Utama extends Dasar {
         layar = FILTER;
         LinearLayout v = tumpuk(PUTIH);
         int sisaFoto = antrean.size();
-        v.addView(kepala(getString(R.string.rapikan), sisaFoto > 0 ? getString(R.string.berikut, sisaFoto) : getString(R.string.simpan), new Runnable() { public void run() { simpanHalaman(); } }));
+        LinearLayout k = (LinearLayout) kepala(getString(R.string.rapikan), sisaFoto > 0 ? getString(R.string.berikut, sisaFoto) : getString(R.string.simpan), new Runnable() { public void run() { simpanHalaman(false); } });
+        if (sisaFoto == 0) k.addView(pil("+ " + getString(R.string.hal_lagi), MUDA, BIRU, new Runnable() { public void run() { simpanHalaman(true); } }), 2, ukur(-2, 44, 0, 0, 8, 0));
+        v.addView(k);
         final BandingView g = new BandingView(this, lurus, tersaring, letakBanding, huruf(TEBAL));
         v.addView(g, sisa());
         LinearLayout f = baris();
-        int[] nama = {R.string.murni, R.string.asli, R.string.abu, R.string.hp};
-        for (int i = 0; i < 4; i++) {
+        int[] nama = {R.string.murni, R.string.bersih, R.string.asli, R.string.abu, R.string.hp};
+        for (int i = 0; i < 5; i++) {
             final int mode = i;
-            f.addView(pilihan(getString(nama[i]), i == filter, BIRU, PUTIH, MUDA, new Runnable() { public void run() {
+            TextView t = (TextView) pilihan(getString(nama[i]), i == filter, BIRU, PUTIH, MUDA, new Runnable() { public void run() {
                 letakBanding = g.letak;
                 if (mode != filter) bilaCoretan(new Runnable() { public void run() { gantiFilter(mode); } });
-            } }), bagi(46, i == 0 ? 0 : 3, i == 3 ? 0 : 3));
+            } });
+            t.setPadding(dp(18), 0, dp(18), 0);
+            f.addView(t, ukur(-2, 46, 4, 0, 4, 0));
         }
-        v.addView(f, ukur(-1, -2, 16, 14, 16, 0));
+        HorizontalScrollView gf = new HorizontalScrollView(this);
+        gf.setHorizontalScrollBarEnabled(false);
+        f.setPadding(dp(12), 0, dp(12), 0);
+        gf.addView(f);
+        v.addView(gf, ukur(-1, -2, 0, 14, 0, 0));
         LinearLayout a = baris();
         a.addView(alat(R.drawable.ic_potong, R.string.potong, new Runnable() { public void run() {
             bilaCoretan(new Runnable() { public void run() { potong(); } });
@@ -631,7 +869,7 @@ public class Utama extends Dasar {
                 new Hasil() { public void siap(Object o) { tersaring = (Bitmap) o; dicoret = true; layarFilter(); } });
     }
 
-    private void simpanHalaman() {
+    private void simpanHalaman(final boolean lagi) {
         final Bitmap b = tersaring;
         kerja(R.string.p_simpan, new Kerja() { public Object kerjakan() throws Exception {
             Dokumen d = folderDokumen == null ? Dokumen.baru(Utama.this, namaBaru(R.string.nama_scan)) : dokumen();
@@ -642,7 +880,7 @@ public class Utama extends Dasar {
             if (folderDokumen == null) { ukuran = Dokumen.SEDANG; sandi = null; }
             folderDokumen = d.folder.getPath();
             buangGambar();
-            if (!antrean.isEmpty()) dariAntrean(); else detail(d);
+            if (lagi) kamera(); else if (!antrean.isEmpty()) dariAntrean(); else detail(d);
         } });
     }
 
@@ -661,16 +899,7 @@ public class Utama extends Dasar {
             OutputStream o = new FileOutputStream(f);
             try { b.compress(Bitmap.CompressFormat.PNG, 100, o); } finally { o.close(); }
             return f.getPath();
-        } }, new Hasil() { public void siap(Object o) {
-            ktpDepan = (String) o;
-            mintaBelakang();
-        } });
-    }
-
-    private void mintaBelakang() {
-        new AlertDialog.Builder(this).setMessage(R.string.depan_jadi).setCancelable(false)
-                .setNegativeButton(R.string.batal, klik(new Runnable() { public void run() { beranda(); } }))
-                .setPositiveButton(R.string.foto_belakang, klik(new Runnable() { public void run() { kamera(); } })).show();
+        } }, new Hasil() { public void siap(Object o) { ktpDepan = (String) o; kamera(); } });
     }
 
     private String tulisanKtp() {
@@ -687,12 +916,10 @@ public class Utama extends Dasar {
         l.addView(teks(R.string.ktp_siap, 29, TINTA, HITAM), ukur(-1, -2, 24, 2, 24, 0));
         l.addView(teks(R.string.ktp_siap_ket, 15, TINTA, BIASA), ukur(-1, -2, 24, 4, 24, 0));
         final ImageView g = new ImageView(this);
-        g.setBackgroundColor(PUTIH);
-        g.setAdjustViewBounds(true);
-        g.setElevation(dp(8));
+        g.setScaleType(ImageView.ScaleType.FIT_CENTER);
         g.setContentDescription(getString(R.string.ktp_siap));
         FrameLayout w = new FrameLayout(this);
-        w.addView(g, letak(-2, -1, Gravity.CENTER, 24, 18, 24, 20));
+        w.addView(g, letak(-1, -1, Gravity.CENTER, 20, 20, 20, 24));
         l.addView(w, sisa());
 
         LinearLayout p = tumpuk(0);
@@ -734,21 +961,22 @@ public class Utama extends Dasar {
                 } })).show();
     }
 
-    /** A4 pada 200 dpi x skala; kartu berukuran asli 85,6 x 54 mm. */
+    /** Kartu pada 400 dpi x skala: 85,6 x 54 mm. Dua sisi disusun bersampingan dengan jarak 3 mm. */
     private Bitmap lembarKtp(float k) throws IOException {
         Bitmap depan = BitmapFactory.decodeFile(ktpDepan);
-        Bitmap belakang = ktpBelakang;
-        if (depan == null || belakang == null) throw new IOException(getString(R.string.g_umum));
-        Bitmap a4 = Bitmap.createBitmap(Math.round(1654 * k), Math.round(2339 * k), Bitmap.Config.ARGB_8888);
-        Canvas c = new Canvas(a4);
+        if (depan == null) throw new IOException(getString(R.string.g_umum));
+        Bitmap[] sisi = ktpBelakang == null ? new Bitmap[]{depan} : new Bitmap[]{depan, ktpBelakang};
+        float lebar = 1348, tinggi = 850, jarak = 47;
+        float semua = lebar * sisi.length + jarak * (sisi.length - 1);
+        Bitmap hasil = Bitmap.createBitmap(Math.round(semua * k), Math.round(tinggi * k), Bitmap.Config.ARGB_8888);
+        Canvas c = new Canvas(hasil);
         c.drawColor(PUTIH);
         c.scale(k, k);
         Paint p = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
         String t = tulisanKtp();
-        Bitmap[] sisi = {depan, belakang};
-        float lebar = 674, tinggi = 425, x = (1654 - lebar) / 2;
-        for (int i = 0; i < 2; i++) {
-            RectF r = new RectF(x, 460 + i * 540, x + lebar, 460 + i * 540 + tinggi);
+        for (int i = 0; i < sisi.length; i++) {
+            float x = i * (lebar + jarak);
+            RectF r = new RectF(x, 0, x + lebar, tinggi);
             p.setAlpha(255);
             c.drawBitmap(sisi[i], null, r, p);
             if (t.isEmpty()) continue;
@@ -756,21 +984,21 @@ public class Utama extends Dasar {
             p.setAlpha(185);
             p.setTypeface(huruf(HITAM));
             p.setTextAlign(Paint.Align.CENTER);
-            p.setTextSize(54);
-            p.setTextSize(Math.min(54, 54 * lebar * 0.88f / Math.max(1, p.measureText(t))));
+            p.setTextSize(108);
+            p.setTextSize(Math.min(108, 108 * lebar * 0.88f / Math.max(1, p.measureText(t))));
             c.save();
             c.rotate(-15, r.centerX(), r.centerY());
             c.drawText(t, r.centerX(), r.centerY() + p.getTextSize() / 3, p);
             c.restore();
         }
-        return a4;
+        return hasil;
     }
 
     private void simpanKtp() {
         kerja(R.string.p_susun, new Kerja() { public Object kerjakan() throws Exception {
-            Bitmap a4 = lembarKtp(1);
+            Bitmap kartu = lembarKtp(1);
             Dokumen d = Dokumen.baru(Utama.this, namaBaru(R.string.nama_ktp));
-            d.tambah(a4);
+            d.tambah(kartu, true);
             new File(ktpDepan).delete();
             return d;
         } }, new Hasil() { public void siap(Object o) { mulaiBaru(); sandi = null; ukuran = Dokumen.SEDANG; detail((Dokumen) o); } });
@@ -833,6 +1061,7 @@ public class Utama extends Dasar {
         LinearLayout u = baris();
         final TextView ket = teks(new int[]{R.string.k_asli, R.string.k_sedang, R.string.k_kecil}[ukuran], 14, REDUP, BIASA);
         u.addView(ket, bagi(-2, 0, 12));
+        if (ukuranAwal > 0) ket.setText(getString(R.string.semula, besarFile(ukuranAwal)));
         final TextView besar = teks("...", 24, BIRU, HITAM);
         u.addView(besar);
         kotak.addView(u);
@@ -867,10 +1096,12 @@ public class Utama extends Dasar {
         diam(new Kerja() { public Object kerjakan() throws Exception { return d.pdf(Utama.this, uk, sd).length(); } }, new Hasil() { public void siap(Object o) {
             if (ini != urutanHitung) return;
             long b = (Long) o;
-            besar.setText(b < 1000000 ? Math.max(1, b / 1000) + " KB" : String.format(lokal(), "%.1f MB", b / 1e6));
+            besar.setText(besarFile(b));
             if (uk == Dokumen.KECIL && b > Dokumen.BATAS_KECIL) ket.setText(R.string.k_lebih);
         } });
     }
+
+    private String besarFile(long b) { return b < 1000000 ? Math.max(1, b / 1000) + " KB" : String.format(lokal(), "%.1f MB", b / 1e6); }
 
     /** aksi: 0 bagikan, 1 lihat, 2 simpan ke folder pilihan */
     private void kirim(final Dokumen d, final int aksi) {
@@ -924,8 +1155,7 @@ public class Utama extends Dasar {
     private void cetak(final Dokumen d) {
         kerja(R.string.p_pdf, new Kerja() { public Object kerjakan() throws Exception {
             File f = new File(getCacheDir(), "cetak.pdf");
-            Dokumen.salin(new FileInputStream(d.pdf(Utama.this, Dokumen.ASLI, null)), new FileOutputStream(f));
-            return f;
+            return d.pdfCetak(f);
         } }, new Hasil() { public void siap(Object o) {
             PrintManager p = (PrintManager) getSystemService(PRINT_SERVICE);
             if (p != null) p.print(d.nama(), new Cetak((File) o, d.halaman().size()), new PrintAttributes.Builder().setMediaSize(PrintAttributes.MediaSize.ISO_A4).build());

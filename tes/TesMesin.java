@@ -15,9 +15,9 @@ public class TesMesin {
         System.out.println("sudut " + java.util.Arrays.toString(q));
         int[] u = Mesin.ukuranHasil(q, 2339);
         int[] lurus = Mesin.luruskan(px, w, h, q, u[0], u[1]);
-        String[] nama = {"murni", "asli", "abu", "hitamputih"};
+        String[] nama = {"murni", "bersih", "asli", "abu", "hitamputih"};
         TulisPdf pdf = new TulisPdf(new BufferedOutputStream(new FileOutputStream(a[1] + "/hasil.pdf")));
-        for (int m = 0; m < 4; m++) {
+        for (int m = 0; m < nama.length; m++) {
             long t = System.currentTimeMillis();
             int[] r = Mesin.saring(lurus, u[0], u[1], m);
             System.out.println(nama[m] + " " + (System.currentTimeMillis() - t) + " ms");

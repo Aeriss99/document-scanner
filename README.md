@@ -5,15 +5,16 @@ Aplikasi Android untuk mengubah foto dokumen jadi PDF yang bersih: kertas putih,
 
 ![Rancangan tampilan](docs/desain.png)
 
-*Gambar di atas adalah rancangan tampilan dengan data fiktif, bukan tangkapan layar aplikasi.*
+*Gambar di atas adalah rancangan awal dengan data fiktif, bukan tangkapan layar aplikasi.*
 
 ## Fitur
 
-- **Filter Murni:** menghapus bayangan dan warna kertas, dengan perbandingan sebelum/sesudah
-- **Luruskan otomatis:** mencari tepi kertas, sudutnya bisa digeser manual
-- **Scan KTP:** dua sisi di satu lembar A4 dengan ukuran asli, plus tulisan pengaman seperti "Hanya untuk daftar kos"
+- **Kamera otomatis:** mencari tepi kertas, memotret saat diam, lalu memotong dan meluruskan sendiri
+- **Filter Murni:** menghapus bayangan tapi mempertahankan garis buku dan goresan tipis. **Bersih** membuang semuanya selain tulisan
+- **Scan KTP:** PDF seukuran kartu asli (85,6 x 54 mm). Dua sisi disusun bersampingan dalam satu halaman, plus tulisan pengaman seperti "Hanya untuk daftar kos"
+- **Gabung dan kompres:** PDF atau foto dari HP, maupun hasil scan di aplikasi
 - **Rapikan:** potong, putar, hapus noda, tanda tangan
-- **Dokumen:** banyak halaman, atur urutan, gabung, ganti nama, cari
+- **Dokumen:** banyak halaman, atur urutan, ganti nama, cari
 - **Hasil:** PDF tiga pilihan ukuran, kata sandi (AES-128), JPG, cetak, bagikan
 
 ## Jalankan di Ubuntu
@@ -53,8 +54,9 @@ Script memasang paket yang kurang lewat `apt`, membuat APK, memasangnya ke HP, l
 | `Mesin.java` | Deteksi tepi, pelurus perspektif, dan filter |
 | `Utama.java` | Semua layar |
 | `Dasar.java` | Warna, tombol, bahasa, kerja latar |
+| `KameraView.java` | Kamera, deteksi langsung, potret otomatis |
 | `BandingView`, `CoretView`, `SudutView` | Tampilan yang bisa digeser dan dicoret |
-| `Dokumen.java`, `TulisPdf.java` | Penyimpanan dan pembuat PDF |
+| `Dokumen.java`, `TulisPdf.java`, `Impor.java` | Penyimpanan, pembuat PDF, dan impor file |
 | `res/values`, `res/values-in` | Teks English dan Indonesia |
 
 Kodenya Java murni tanpa pustaka luar. Mesin scan bisa dicoba di laptop tanpa HP:
@@ -67,7 +69,9 @@ java -cp tes/kelas TesMesin foto.jpg tes/hasil
 
 ## Status
 
-Versi 0.2, masih tahap percobaan. Foto diambil lewat aplikasi kamera HP. Belum ada: deteksi kertas langsung di kamera, OCR, dan mode buku.
+Versi 0.3, masih tahap percobaan. Belum ada OCR dan mode buku.
+
+PDF dari HP yang digabung atau dikompres diubah jadi gambar, jadi teksnya tidak bisa disalin lagi.
 
 ## English
 

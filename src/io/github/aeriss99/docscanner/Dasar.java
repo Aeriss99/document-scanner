@@ -241,7 +241,7 @@ abstract class Dasar extends Activity {
         v.setBackground(new RippleDrawable(ColorStateList.valueOf(0x2211163a), bidang(warna, r), bidang(PUTIH, r)));
         v.setClickable(true);
         v.setFocusable(true);
-        v.setOnClickListener(new View.OnClickListener() { public void onClick(View x) { if (!sibuk) aksi.run(); } });
+        v.setOnClickListener(new View.OnClickListener() { public void onClick(View x) { if (!sibuk && aksi != null) aksi.run(); } });
         return v;
     }
 
