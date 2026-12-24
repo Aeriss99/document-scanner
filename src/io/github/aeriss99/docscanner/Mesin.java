@@ -30,6 +30,37 @@ public final class Mesin {
         float skala = Math.max(1f, Math.max(w, h) / 360f);
         int sw = Math.max(8, Math.round(w / skala)), sh = Math.max(8, Math.round(h / skala));
         int[] k = perkecil(px, w, h, sw, sh);
+        float[][] luas = new float[1][];
+        float[] terbaik = cariDi(k, sw, sh, null, luas);
+        if (terbaik == null) return null;
+        // Buku terbuka: potongan halaman sebelah sering ikut masuk. Potong di lipatannya, lalu cari lagi.
+        // Lipatan yang dekat tengah dibiarkan, karena berarti dua halaman memang ingin discan.
+        float[] dasar = luas[0];
+        boolean[] buang = null;
+        for (int sisi = 0; sisi < 2; sisi++) {
+            float[] lipat = cariLipatan(k, sw, sh, sisi == 1, dasar);
+            if (lipat == null) continue;
+            if (buang == null) buang = new boolean[sw * sh];
+            for (int y = 0; y < sh; y++) {
+                float x = lipat[0] + (lipat[1] - lipat[0]) * y / (sh - 1);
+                for (int i = 0; i < sw; i++) if (sisi == 0 ? i < x : i > x) buang[y * sw + i] = true;
+            }
+        }
+        if (buang != null) {
+            float[] q = cariDi(k, sw, sh, buang, luas);
+            if (q != null && q[8] > 0.3f) terbaik = q;
+        }
+        for (int i = 0; i < 4; i++) {
+            terbaik[i * 2] = Math.max(0, Math.min(w - 1, (terbaik[i * 2] + 0.5f) * w / sw));
+            terbaik[i * 2 + 1] = Math.max(0, Math.min(h - 1, (terbaik[i * 2 + 1] + 0.5f) * h / sh));
+        }
+        return terbaik;
+    }
+
+    /** luas[0] diisi calon dengan bidang terbesar, dipakai sebagai daerah pencarian lipatan. */
+    private static float[] cariDi(int[] k, int sw, int sh, boolean[] buang, float[][] luas) {
+        luas[0] = null;
+        double besar = 0;
         int n = sw * sh;
         float[] terbaik = null;
         for (int mode = 0; mode < 5; mode++) {
@@ -43,15 +74,100 @@ public final class Mesin {
                 else v[i] = b;
             }
             if (terang) v = kotakBlur(v, sw, sh, 1); else v = tanpaTepi(k, sw, sh, mode == 3 ? 0.13f : 0.22f);
-            float[] q = segiEmpatTerbesar(v, sw, sh, terang ? otsu(v) : 127);
-            if (q != null && (terbaik == null || q[8] > terbaik[8])) terbaik = q;
+            int batas = terang ? otsu(v) : 127;
+            if (buang != null) for (int i = 0; i < n; i++) if (buang[i]) v[i] = -1;
+            float[] q = segiEmpatTerbesar(v, sw, sh, batas);
+            if (q == null) continue;
+            double b = luasSegi(q);
+            if (b > besar && b < sw * sh * 0.97) { besar = b; luas[0] = q; }
+            if (terbaik == null || q[8] > terbaik[8]) terbaik = q;
         }
-        if (terbaik == null) return null;
-        for (int i = 0; i < 4; i++) {
-            terbaik[i * 2] = Math.max(0, Math.min(w - 1, (terbaik[i * 2] + 0.5f) * w / sw));
-            terbaik[i * 2 + 1] = Math.max(0, Math.min(h - 1, (terbaik[i * 2 + 1] + 0.5f) * h / sh));
-        }
+        if (luas[0] == null) luas[0] = terbaik;
         return terbaik;
+    }
+
+    /** 1 untuk bentuk yang masuk akal sebagai kertas yang difoto, turun ke 0 kalau sudutnya terlalu lancip atau sisinya timpang. */
+    private static float kewajaran(float[] q) {
+        double nilai = 1;
+        double[] sisi = new double[4];
+        for (int i = 0; i < 4; i++) {
+            int a = (i + 3) % 4, b = (i + 1) % 4;
+            double ax = q[a * 2] - q[i * 2], ay = q[a * 2 + 1] - q[i * 2 + 1], bx = q[b * 2] - q[i * 2], by = q[b * 2 + 1] - q[i * 2 + 1];
+            sisi[i] = Math.hypot(bx, by);
+            double miring = Math.abs(90 - Math.toDegrees(Math.acos(Math.max(-1, Math.min(1, (ax * bx + ay * by) / Math.max(1e-6, Math.hypot(ax, ay) * sisi[i]))))));
+            nilai = Math.min(nilai, 1 - (miring - 18) / 22);
+        }
+        for (int i = 0; i < 2; i++) nilai = Math.min(nilai, (Math.min(sisi[i], sisi[i + 2]) / Math.max(1e-6, Math.max(sisi[i], sisi[i + 2])) - 0.45) / 0.25);
+        return (float) Math.max(0, Math.min(1, nilai));
+    }
+
+    private static double luasSegi(float[] q) {
+        double a = 0;
+        for (int i = 0; i < 4; i++) { int j = (i + 1) % 4; a += q[i * 2] * q[j * 2 + 1] - q[j * 2] * q[i * 2 + 1]; }
+        return Math.abs(a) / 2;
+    }
+
+    /**
+     * Lipatan tengah buku: dari halaman sebelah menggelap pelan, lalu mendadak terang di halaman utama.
+     * Hasil: posisi x lipatan di baris teratas dan terbawah, atau null.
+     */
+    private static float[] cariLipatan(int[] k, int w, int h, boolean cermin, float[] q) {
+        float atas = Math.min(q[1], q[3]), bawah = Math.max(q[5], q[7]);
+        // Sisi luar bidang (di koordinat yang sudah dicerminkan) dan lebarnya
+        float s0 = cermin ? w - 1 - q[2] : q[0], s1 = cermin ? w - 1 - q[4] : q[6];
+        float l0 = Math.abs(q[2] - q[0]), l1 = Math.abs(q[4] - q[6]);
+        int maks = (int) (w * 0.5f);
+        float[] bukti = new float[w * h];
+        for (int y = 0; y < h; y++) {
+            float[][] c = new float[4][w]; // merah, hijau, biru, abu
+            for (int x = 0; x < w; x++) {
+                int v = k[y * w + (cermin ? w - 1 - x : x)];
+                c[0][x] = v >> 16 & 255; c[1][x] = v >> 8 & 255; c[2][x] = v & 255;
+                c[3][x] = (c[0][x] + c[1][x] + c[2][x]) / 3;
+            }
+            for (int x = 1; x < maks; x++) {
+                float lemah = 1, kuat = 0;
+                // Bayangan lipatan gelap di semua warna; garis margin merah atau biru tidak.
+                for (int i = 0; i < 4; i++) {
+                    float[] g = c[i];
+                    float gelap = (g[Math.max(0, x - 1)] + g[Math.max(0, x - 2)]) / 2f, terang = (g[x + 1] + g[x + 2] + g[x + 3] + g[x + 4]) / 4f;
+                    float e = (terang - gelap) / (terang + 12);
+                    if (i < 3) { lemah = Math.min(lemah, e); continue; }
+                    // Garis margin hanya gelap 1-2 titik; bayangan lipatan masih terasa 3-4 titik dari tepinya.
+                    float ekor = (g[Math.max(0, x - 3)] + g[Math.max(0, x - 4)]) / 2f;
+                    e = Math.min(e, 1.6f * (terang - ekor) / (terang + 12));
+                    // Di seberang lipatan harus terang lagi. Kalau tetap gelap, itu tepi bayangan atau tepi meja.
+                    float seberang = (g[Math.max(0, x - 5)] + g[Math.max(0, x - 6)] + g[Math.max(0, x - 7)] + g[Math.max(0, x - 8)]) / 4f;
+                    if (x >= 6) e = Math.min(e, 2.5f * (seberang - gelap) / (terang + 12) + 0.02f);
+                    kuat = e;
+                }
+                bukti[y * w + x] = Math.max(0, Math.min(0.22f, Math.min(kuat, 3 * lemah)));
+            }
+        }
+        int y0 = Math.max(0, (int) (atas + (bawah - atas) * 0.10f)), y1 = Math.min(h - 1, (int) (atas + (bawah - atas) * 0.97f));
+        if (y1 - y0 < h * 0.3f) return null;
+        int langkah = Math.max(1, (y1 - y0) / 45);
+        float baik = 0;
+        float[] hasil = null;
+        float p0 = 0.10f, p1 = 0.97f;
+        float a0 = s0 + (s1 - s0) * p0, a1 = a0 + (l0 + (l1 - l0) * p0) * 0.36f, b0 = s0 + (s1 - s0) * p1, b1 = b0 + (l0 + (l1 - l0) * p1) * 0.36f;
+        for (int a = Math.max(1, (int) a0); a < Math.min(maks, a1); a += 2)
+            for (int b = Math.max((int) Math.max(-w / 25f, b0 - 3), a - w / 5); b < Math.min(Math.min(maks, b1), a + w / 5); b += 2) {
+            float jum = 0;
+            int n = 0, kena = 0;
+            for (int y = y0; y <= y1; y += langkah) {
+                int x = Math.round(a + (b - a) * (y - y0) / (float) (y1 - y0));
+                n++;
+                if (x < 1 || x >= maks) continue;
+                float e = Math.max(bukti[y * w + x], Math.max(bukti[y * w + x - 1], bukti[y * w + x + 1]) * 0.9f);
+                jum += e;
+                if (e > 0.045f) kena++;
+            }
+            if (kena > n * 0.62f && jum / n > baik) { baik = jum / n; hasil = new float[]{a, b}; }
+        }
+        if (hasil == null || baik < 0.062f) return null;
+        float m = (hasil[1] - hasil[0]) / (y1 - y0), t = hasil[0] - m * y0 + 0.5f, u = t + m * (h - 1);
+        return cermin ? new float[]{w - 1 - t, w - 1 - u} : new float[]{t, u};
     }
 
     /**
@@ -190,9 +306,12 @@ public final class Mesin {
         for (int i = 0; i < 4; i++) t[i] = lambung.get(pil[i]);
         urutkan(t);
         for (int i = 0; i < 4; i++) { q[i * 2] = t[i][0]; q[i * 2 + 1] = t[i][1]; }
-        q[8] = (float) (isi * isi * isi * penalti * (0.6 + 0.4 * maks / n));
+        q[8] = (float) (isi * isi * isi * penalti * (0.4 + 0.6 * maks / n));
         if (isi < 0.75) return null;
         haluskan(q, tepi, w, h);
+        float wajar = kewajaran(q);
+        if (wajar <= 0) return null;
+        q[8] *= wajar;
         // Sisi yang menempel di tepi foto bukan bukti adanya tepi kertas.
         float mx = Math.max(2.5f, w * 0.015f), my = Math.max(2.5f, h * 0.015f);
         for (int i = 0; i < 4; i++) {
