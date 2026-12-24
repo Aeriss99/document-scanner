@@ -59,7 +59,9 @@ public class Penyedia extends ContentProvider {
     }
 
     @Override public String getType(Uri u) {
-        return String.valueOf(u.getLastPathSegment()).endsWith(".pdf") ? "application/pdf" : "image/jpeg";
+        String n = String.valueOf(u.getLastPathSegment()).toLowerCase(java.util.Locale.US);
+        for (int i = 0; i < Dokumen.FORMAT.length; i++) if (n.endsWith("." + Dokumen.FORMAT[i])) return Dokumen.JENIS[i];
+        return "application/octet-stream";
     }
 
     @Override public Uri insert(Uri u, ContentValues v) { return null; }

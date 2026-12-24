@@ -10,12 +10,12 @@ Aplikasi Android untuk mengubah foto dokumen jadi PDF yang bersih: kertas putih,
 ## Fitur
 
 - **Kamera otomatis:** mencari tepi kertas, memotret saat diam, lalu memotong dan meluruskan sendiri. Buku terbuka dipotong di lipatannya
-- **Filter Murni:** menghapus bayangan tapi mempertahankan garis buku dan goresan tipis. **Bersih** membuang semuanya selain tulisan
+- **Filter Murni:** menghapus bayangan tapi mempertahankan garis buku dan goresan tipis. Kartu dan dokumen berlatar warna (KTP, SIM, brosur) dikenali sendiri: bayangannya dihapus, warnanya tetap
 - **Scan KTP:** PDF seukuran kartu asli (85,6 x 54 mm). Dua sisi disusun bersampingan dalam satu halaman, plus tulisan pengaman seperti "Hanya untuk daftar kos"
 - **Gabung dan kompres:** PDF atau foto dari HP, maupun hasil scan di aplikasi
 - **Rapikan:** potong, putar, hapus noda, tanda tangan
 - **Dokumen:** banyak halaman, atur urutan, ganti nama, cari
-- **Hasil:** PDF tiga pilihan ukuran, kata sandi (AES-128), JPG, cetak, bagikan
+- **Hasil:** PDF tiga pilihan ukuran, kata sandi (AES-128), cetak, bagikan sebagai PDF, JPG, PNG, WEBP atau SVG
 
 ## Jalankan di Ubuntu
 
@@ -69,7 +69,7 @@ java -cp tes/kelas TesMesin foto.jpg tes/hasil
 
 ## Status
 
-Versi 0.3.2, masih tahap percobaan. Belum ada OCR dan mode buku.
+Versi 0.4, masih tahap percobaan. Belum ada OCR dan mode buku.
 
 PDF dari HP yang digabung atau dikompres diubah jadi gambar, jadi teksnya tidak bisa disalin lagi.
 

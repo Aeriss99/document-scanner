@@ -5,6 +5,7 @@ import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import java.io.BufferedOutputStream;
 import java.io.ByteArrayOutputStream;
+import android.util.Base64;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
@@ -16,6 +17,7 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Locale;
 
 /**
  * Satu dokumen = satu folder berisi nama.txt dan hal_0001.jpg, hal_0002.jpg, dan seterusnya.
@@ -162,6 +164,63 @@ final class Dokumen {
             }
             p.tutup();
         } finally { o.close(); }
+    }
+
+    static final String[] FORMAT = {"pdf", "jpg", "png", "webp", "svg"};
+    static final String[] JENIS = {"application/pdf", "image/jpeg", "image/png", "image/webp", "image/svg+xml"};
+
+    /**
+     * Tiap halaman jadi satu file gambar di folder berbagi. format: 1 JPG, 2 PNG, 3 WEBP, 4 SVG.
+     * Ukuran mengikuti pilihan Asli/Sedang/Kecil. SVG berisi foto halaman pada ukuran kertas sebenarnya (mm).
+     */
+    List<File> gambar(Context c, int format, int ukuran) throws IOException {
+        synchronized (Dokumen.class) {
+            String aman = nama().replaceAll("[^\\p{L}\\p{N} _-]", "").trim();
+            if (aman.isEmpty()) aman = "Dokumen";
+            List<File> hal = halaman(), r = new ArrayList<File>();
+            int sisi = ukuran == ASLI ? 0 : ukuran == SEDANG ? 1754 : 1240, mutu = ukuran == ASLI ? 95 : ukuran == SEDANG ? 85 : 70;
+            for (int i = 0; i < hal.size(); i++) {
+                File h = hal.get(i);
+                File f = new File(Penyedia.folder(c), aman + (hal.size() > 1 ? " " + (i + 1) : "") + "." + FORMAT[format]);
+                Bitmap b = BitmapFactory.decodeFile(h.getPath());
+                if (b == null) throw new IOException("Halaman rusak");
+                float k = sisi == 0 ? 1f : Math.min(1f, (float) sisi / Math.max(b.getWidth(), b.getHeight()));
+                Bitmap s = k >= 1f ? b : Bitmap.createScaledBitmap(b, Math.max(1, Math.round(b.getWidth() * k)), Math.max(1, Math.round(b.getHeight() * k)), true);
+                OutputStream o = new BufferedOutputStream(new FileOutputStream(f));
+                try {
+                    if (format == 1) s.compress(Bitmap.CompressFormat.JPEG, mutu, o);
+                    else if (format == 2) s.compress(Bitmap.CompressFormat.PNG, 100, o);
+                    else if (format == 3) s.compress(Bitmap.CompressFormat.WEBP, mutu, o);
+                    else tulisSvg(o, s, mutu, kartu(h));
+                } finally { o.close(); }
+                if (s != b) s.recycle();
+                b.recycle();
+                r.add(f);
+            }
+            return r;
+        }
+    }
+
+    private static void tulisSvg(OutputStream o, Bitmap b, int mutu, boolean kartu) throws IOException {
+        int w = b.getWidth(), h = b.getHeight();
+        double lebar, tinggi;
+        if (kartu) { tinggi = TINGGI_KARTU; lebar = TINGGI_KARTU * w / h; }
+        else {
+            // Sama seperti PDF: A4 kalau rasionya dekat A4, selain itu seukuran gambar dengan skala A4.
+            double pw = w > h ? 297 : 210, ph = w > h ? 210 : 297, k = Math.min(pw / w, ph / h);
+            lebar = w * k; tinggi = h * k;
+            if (lebar >= pw * 0.93 && tinggi >= ph * 0.93) { lebar = pw; tinggi = ph; }
+        }
+        ByteArrayOutputStream j = new ByteArrayOutputStream();
+        b.compress(Bitmap.CompressFormat.JPEG, mutu, j);
+        String l = String.format(Locale.US, "%.2f", lebar), t = String.format(Locale.US, "%.2f", tinggi);
+        String kepala = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+                + "<svg xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" width=\"" + l + "mm\" height=\"" + t + "mm\" viewBox=\"0 0 " + l + " " + t + "\">\n"
+                + "<rect width=\"100%\" height=\"100%\" fill=\"#ffffff\"/>\n"
+                + "<image width=\"" + l + "\" height=\"" + t + "\" preserveAspectRatio=\"xMidYMid meet\" xlink:href=\"data:image/jpeg;base64,";
+        o.write(kepala.getBytes("UTF-8"));
+        o.write(Base64.encode(j.toByteArray(), Base64.NO_WRAP));
+        o.write("\"/>\n</svg>\n".getBytes("UTF-8"));
     }
 
     static byte[] baca(File f) throws IOException {

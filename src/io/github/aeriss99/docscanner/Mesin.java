@@ -431,7 +431,9 @@ public final class Mesin {
 
     public static int[] saring(int[] px, int w, int h, int mode) {
         if (mode == ASLI) return px.clone();
-        int[] m = murni(px, w, h, mode == BERSIH || mode == HITAM_PUTIH);
+        // Kartu dan dokumen yang latarnya berwarna (KTP, SIM, brosur) tidak boleh diputihkan: cukup cahayanya yang dirapikan.
+        boolean warna = mode != HITAM_PUTIH && berwarna(px, w, h);
+        int[] m = warna ? halus(px, w, h) : murni(px, w, h, mode == BERSIH || mode == HITAM_PUTIH);
         if (mode == MURNI || mode == BERSIH) return m;
         for (int i = 0; i < m.length; i++) {
             int c = m[i];
@@ -441,6 +443,125 @@ public final class Mesin {
         }
         return m;
     }
+
+    /**
+     * Apakah latar halaman ini berwarna, bukan kertas putih? Dilihat dari titik paling terang tiap petak,
+     * setelah warna cahaya lampu dinetralkan. Kertas putih dengan logo atau cap kecil tetap dianggap kertas.
+     */
+    public static boolean berwarna(int[] px, int w, int h) {
+        int sw = 48, sh = Math.max(8, Math.round(48f * h / w));
+        if (w < sw || h < sh) return false;
+        int[][] t = petakTerang(px, w, h, sw, sh);
+        int n = sw * sh;
+        float[] pu = putihAcuan(t, n);
+        int warna = 0, terang = 0;
+        for (int i = 0; i < n; i++) {
+            float r = t[0][i] / pu[0], g = t[1][i] / pu[1], b = t[2][i] / pu[2];
+            float mx = Math.max(r, Math.max(g, b)), mn = Math.min(r, Math.min(g, b));
+            if (mx < 0.30f) continue;
+            terang++;
+            if ((mx - mn) / mx > 0.13f) warna++;
+        }
+        return terang > 0 && warna > 0.11f * terang;
+    }
+
+    /** Warna rata-rata bagian paling terang (persentil 95 dari terang petak), dipakai sebagai "putih". */
+    private static float[] putihAcuan(int[][] t, int n) {
+        int[] l = new int[n];
+        for (int i = 0; i < n; i++) l[i] = Math.max(t[0][i], Math.max(t[1][i], t[2][i]));
+        int[] u = l.clone();
+        Arrays.sort(u);
+        int ambang = u[Math.min(n - 1, (int) (n * 0.95f))] - 6;
+        float r = 0, g = 0, b = 0;
+        int k = 0;
+        for (int i = 0; i < n; i++) if (l[i] >= ambang) { r += t[0][i]; g += t[1][i]; b += t[2][i]; k++; }
+        k = Math.max(1, k);
+        return new float[]{Math.max(20, r / k), Math.max(20, g / k), Math.max(20, b / k)};
+    }
+
+    /**
+     * Untuk kartu dan dokumen berwarna: bayangan dan cahaya tidak rata dihilangkan, warna lampu dinetralkan,
+     * kontras sedikit dinaikkan. Warna asli kartu, foto wajah dan motif latar tetap utuh.
+     */
+    public static int[] halus(int[] px, int w, int h) {
+        int n = w * h;
+        float skala = Math.max(1f, Math.max(w, h) / 160f);
+        int sw = Math.max(4, Math.round(w / skala)), sh = Math.max(4, Math.round(h / skala));
+        int[][] t = petakTerang(px, w, h, sw, sh);
+        float[] pu = putihAcuan(t, sw * sh);
+        // Netralkan warna lampu hanya kalau "putih" acuannya memang hampir netral.
+        float mx = Math.max(pu[0], Math.max(pu[1], pu[2])), mn = Math.min(pu[0], Math.min(pu[1], pu[2]));
+        float netral = 1 - langkah(0.10f, 0.22f, (mx - mn) / mx);
+        float[] gain = new float[3];
+        for (int c = 0; c < 3; c++) gain[c] = 1 + netral * (mx / pu[c] - 1);
+        // Peta cahaya: terang lokal yang dilebarkan sampai melewati foto wajah, lalu dihaluskan.
+        // Dua skala: luas (melewati foto wajah) dan rinci (mengikuti tepi bayangan). Yang rinci dipakai hanya di tempat
+        // yang gelapnya netral dan tidak terlalu pekat, yaitu bayangan; rambut hitam dan latar foto biru tetap.
+        int m = sw * sh;
+        int r = Math.max(2, Math.round(Math.max(sw, sh) * 0.14f)), rk = Math.max(2, Math.round(Math.max(sw, sh) * 0.035f));
+        int[][] luas = new int[3][], rinci = new int[3][];
+        for (int c = 0; c < 3; c++) {
+            luas[c] = kotakBlur(kotakBlur(geserMaks(t[c], sw, sh, r, true), sw, sh, r), sw, sh, r / 2 + 1);
+            rinci[c] = kotakBlur(geserMaks(t[c], sw, sh, rk, true), sw, sh, rk);
+        }
+        float[] bobot = new float[m];
+        for (int i = 0; i < m; i++) {
+            float a0 = rinci[0][i] / (float) Math.max(1, luas[0][i]), a1 = rinci[1][i] / (float) Math.max(1, luas[1][i]), a2 = rinci[2][i] / (float) Math.max(1, luas[2][i]);
+            float hi = Math.max(a0, Math.max(a1, a2)), lo = Math.min(a0, Math.min(a1, a2));
+            bobot[i] = (1 - langkah(0.06f, 0.16f, (hi - lo) / Math.max(0.01f, hi))) * langkah(0.32f, 0.48f, hi);
+        }
+        bobot = kaburF(bobot, sw, sh, 2);
+        int[] cahaya = new int[m];
+        for (int i = 0; i < m; i++) {
+            float lu = Math.max(luas[0][i], Math.max(luas[1][i], luas[2][i]));
+            float ri = Math.max(rinci[0][i], Math.max(rinci[1][i], rinci[2][i]));
+            cahaya[i] = Math.round(lu + bobot[i] * (Math.min(ri, lu) - lu));
+        }
+        // Titik hitam dari persentil 0,5 terang gambar.
+        int[] hist = new int[256];
+        for (int i = 0; i < n; i += 7) { int c = px[i]; hist[((c >> 16 & 255) * 77 + (c >> 8 & 255) * 150 + (c & 255) * 29) >> 8]++; }
+        int hitam = 0, sisa = Math.max(1, (n / 7) / 200);
+        while (hitam < 120 && (sisa -= hist[hitam]) > 0) hitam++;
+        float target = 250f, ax = (float) sw / w, ay = (float) sh / h;
+        float hb = Math.min(hitam, 70) * 0.75f;
+        int[] out = new int[n];
+        for (int y = 0; y < h; y++) {
+            float fy = Math.min(sh - 1.001f, Math.max(0, (y + 0.5f) * ay - 0.5f));
+            int y0 = (int) fy; float vy = fy - y0;
+            for (int x = 0; x < w; x++) {
+                float fx = Math.min(sw - 1.001f, Math.max(0, (x + 0.5f) * ax - 0.5f));
+                int x0 = (int) fx; float vx = fx - x0;
+                int i0 = y0 * sw + x0;
+                float L = (cahaya[i0] * (1 - vx) + cahaya[i0 + 1] * vx) * (1 - vy) + (cahaya[i0 + sw] * (1 - vx) + cahaya[i0 + sw + 1] * vx) * vy;
+                float k = Math.min(1.9f, target / Math.max(40f, L));
+                int c = px[y * w + x];
+                float R = (c >> 16 & 255) * gain[0] * k, G = (c >> 8 & 255) * gain[1] * k, B = (c & 255) * gain[2] * k;
+                // Titik hitam diturunkan dan warna sedikit dipertegas.
+                R = (R - hb) * 255f / (255f - hb); G = (G - hb) * 255f / (255f - hb); B = (B - hb) * 255f / (255f - hb);
+                float abu = 0.299f * R + 0.587f * G + 0.114f * B;
+                R = abu + (R - abu) * 1.05f; G = abu + (G - abu) * 1.05f; B = abu + (B - abu) * 1.05f;
+                out[y * w + x] = 0xff000000 | bulat(R) << 16 | bulat(G) << 8 | bulat(B);
+            }
+        }
+        return out;
+    }
+
+    private static float[] kaburF(float[] v, int w, int h, int r) {
+        float[] t = new float[v.length], o = new float[v.length];
+        for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
+            float s = 0; int k = 0;
+            for (int i = Math.max(0, x - r); i <= Math.min(w - 1, x + r); i++) { s += v[y * w + i]; k++; }
+            t[y * w + x] = s / k;
+        }
+        for (int x = 0; x < w; x++) for (int y = 0; y < h; y++) {
+            float s = 0; int k = 0;
+            for (int i = Math.max(0, y - r); i <= Math.min(h - 1, y + r); i++) { s += t[i * w + x]; k++; }
+            o[y * w + x] = s / k;
+        }
+        return o;
+    }
+
+    private static int bulat(float v) { return v <= 0 ? 0 : v >= 255 ? 255 : (int) (v + 0.5f); }
 
     /**
      * Kertas jadi putih, tulisan pekat, warna logo dan cap tetap.

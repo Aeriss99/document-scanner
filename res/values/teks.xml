@@ -81,7 +81,7 @@
   <string name="unduh">Save</string>
   <string name="kunci">Lock</string>
   <string name="terkunci">Locked</string>
-  <string name="jpg">As JPG</string>
+  <string name="jpg">As image</string>
   <string name="cetak">Print</string>
   <string name="bagikan">Share</string>
   <string name="tambah">Add page</string>
@@ -118,7 +118,6 @@
   <string name="lampu">Light</string>
   <string name="ambil">Take photo</string>
   <string name="satu_sisi">One side only</string>
-  <string name="bersih">Extra clean</string>
   <string name="hal_lagi">Add page</string>
   <string name="izin_kamera">Camera access is needed to scan. You can allow it in Settings.</string>
   <string name="buka_atur">Open settings</string>
@@ -133,4 +132,11 @@
   <string name="p_impor">Opening files</string>
   <string name="k_ganti">Turn to the next page</string>
   <string name="k_balik">Now flip the card</string>
+  <string name="bagikan_sbg">Share as</string>
+  <string name="f_pdf">Document, can be password locked</string>
+  <string name="f_jpg">Photo, small size</string>
+  <string name="f_png">Lossless image</string>
+  <string name="f_webp">Photo, smallest size</string>
+  <string name="f_svg">Image at real paper size</string>
+  <string name="gambar_tanpa_sandi">The password only applies to PDF. Images are shared without it.</string>
 </resources>

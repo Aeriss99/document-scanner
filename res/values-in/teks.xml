@@ -81,7 +81,7 @@
   <string name="unduh">Unduh</string>
   <string name="kunci">Kunci</string>
   <string name="terkunci">Terkunci</string>
-  <string name="jpg">Jadi JPG</string>
+  <string name="jpg">Jadi gambar</string>
   <string name="cetak">Cetak</string>
   <string name="bagikan">Bagikan</string>
   <string name="tambah">Tambah halaman</string>
@@ -118,7 +118,6 @@
   <string name="lampu">Lampu</string>
   <string name="ambil">Ambil foto</string>
   <string name="satu_sisi">Satu sisi saja</string>
-  <string name="bersih">Bersih</string>
   <string name="hal_lagi">Tambah</string>
   <string name="izin_kamera">Izin kamera diperlukan untuk scan. Izinkan lewat Pengaturan HP.</string>
   <string name="buka_atur">Buka pengaturan</string>
@@ -133,4 +132,11 @@
   <string name="p_impor">Membuka file</string>
   <string name="k_ganti">Ganti ke halaman berikutnya</string>
   <string name="k_balik">Sekarang balik KTP</string>
+  <string name="bagikan_sbg">Bagikan sebagai</string>
+  <string name="f_pdf">Dokumen, bisa dikunci sandi</string>
+  <string name="f_jpg">Foto, ukuran kecil</string>
+  <string name="f_png">Gambar tanpa kompresi</string>
+  <string name="f_webp">Foto, paling hemat</string>
+  <string name="f_svg">Gambar ukuran kertas asli</string>
+  <string name="gambar_tanpa_sandi">Sandi hanya berlaku untuk PDF. Gambar dikirim tanpa sandi.</string>
 </resources>
