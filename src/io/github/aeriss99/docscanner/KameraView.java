@@ -59,6 +59,8 @@ public class KameraView extends FrameLayout implements TextureView.SurfaceTextur
     private Size ukuranPratinjau;
     private int putaran;
     private volatile boolean hidup, memotret, otomatis = true, fokus;
+    private volatile int fokusKini = -1; // CONTROL_AF_STATE terakhir dari pratinjau
+    private boolean bisaFokus;
     private boolean lampu, adaLampu;
     private boolean mau; // diminta hidup oleh layar; tetap true selama percobaan ulang
     private int generasi, percobaan;
@@ -175,6 +177,9 @@ public class KameraView extends FrameLayout implements TextureView.SurfaceTextur
             StreamConfigurationMap peta = c.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP);
             Integer o = c.get(CameraCharacteristics.SENSOR_ORIENTATION);
             putaran = o == null ? 90 : o;
+            int[] af = c.get(CameraCharacteristics.CONTROL_AF_AVAILABLE_MODES);
+            bisaFokus = false;
+            if (af != null) for (int a : af) if (a == CameraCharacteristics.CONTROL_AF_MODE_CONTINUOUS_PICTURE) bisaFokus = true;
             Boolean l = c.get(CameraCharacteristics.FLASH_INFO_AVAILABLE);
             adaLampu = l != null && l;
             ukuranPratinjau = pilihUkuran(peta.getOutputSizes(SurfaceTexture.class), 1440 * 1080);
@@ -243,6 +248,7 @@ public class KameraView extends FrameLayout implements TextureView.SurfaceTextur
             sesi.setRepeatingRequest(pratinjau.build(), new CameraCaptureSession.CaptureCallback() {
                 @Override public void onCaptureCompleted(CameraCaptureSession s, CaptureRequest r, TotalCaptureResult h) {
                     Integer f = h.get(CaptureResult.CONTROL_AF_STATE);
+                    fokusKini = f == null ? -1 : f;
                     fokus = f == null || f != CaptureResult.CONTROL_AF_STATE_PASSIVE_SCAN && f != CaptureResult.CONTROL_AF_STATE_ACTIVE_SCAN;
                 }
             }, latar);
@@ -252,24 +258,61 @@ public class KameraView extends FrameLayout implements TextureView.SurfaceTextur
 
     // ---------------------------------------------------------------- foto
 
+    /**
+     * Fokus dikunci dulu (paling lama 1 detik), baru foto diambil dengan pengolahan mutu tertinggi,
+     * supaya tulisan kecil tetap tajam seperti foto dari kamera bawaan.
+     */
     void potret() {
         if (memotret || sesi == null || !hidup) return;
         memotret = true;
         umumkan(Pendengar.AMBIL);
         final int g = generasi;
-        utama.postDelayed(new Runnable() { public void run() { if (g == generasi) memotret = false; } }, 6000);
+        utama.postDelayed(new Runnable() { public void run() { if (g == generasi) memotret = false; } }, 7000);
+        if (!bisaFokus) { ambil(); return; }
+        try {
+            pratinjau.set(CaptureRequest.CONTROL_AF_TRIGGER, CaptureRequest.CONTROL_AF_TRIGGER_START);
+            sesi.capture(pratinjau.build(), null, latar);
+            pratinjau.set(CaptureRequest.CONTROL_AF_TRIGGER, CaptureRequest.CONTROL_AF_TRIGGER_IDLE);
+        } catch (CameraAccessException e) { gagal(); return; }
+        catch (RuntimeException e) { gagal(); return; }
+        final long batas = SystemClock.elapsedRealtime() + 1000;
+        latar.postDelayed(new Runnable() { public void run() {
+            if (!hidup || g != generasi) return;
+            int f = fokusKini;
+            boolean kunci = f == CaptureResult.CONTROL_AF_STATE_FOCUSED_LOCKED || f == CaptureResult.CONTROL_AF_STATE_NOT_FOCUSED_LOCKED;
+            if (kunci || SystemClock.elapsedRealtime() > batas) ambil(); else latar.postDelayed(this, 40);
+        } }, 80);
+    }
+
+    private void ambil() {
+        if (sesi == null || !hidup) return;
         try {
             CaptureRequest.Builder b = kamera.createCaptureRequest(CameraDevice.TEMPLATE_STILL_CAPTURE);
             b.addTarget(bacaFoto.getSurface());
-            b.set(CaptureRequest.CONTROL_AF_MODE, CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE);
+            b.set(CaptureRequest.CONTROL_AF_MODE, bisaFokus ? CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE : CaptureRequest.CONTROL_AF_MODE_OFF);
             b.set(CaptureRequest.FLASH_MODE, lampu ? CaptureRequest.FLASH_MODE_TORCH : CaptureRequest.FLASH_MODE_OFF);
+            b.set(CaptureRequest.NOISE_REDUCTION_MODE, CaptureRequest.NOISE_REDUCTION_MODE_HIGH_QUALITY);
+            b.set(CaptureRequest.EDGE_MODE, CaptureRequest.EDGE_MODE_HIGH_QUALITY);
             b.set(CaptureRequest.JPEG_ORIENTATION, putaran);
-            b.set(CaptureRequest.JPEG_QUALITY, (byte) 95);
+            b.set(CaptureRequest.JPEG_QUALITY, (byte) 97);
             sesi.capture(b.build(), new CameraCaptureSession.CaptureCallback() {
-                @Override public void onCaptureFailed(CameraCaptureSession s, CaptureRequest r, android.hardware.camera2.CaptureFailure f) { memotret = false; }
+                @Override public void onCaptureCompleted(CameraCaptureSession s, CaptureRequest r, TotalCaptureResult h) { lepasFokus(); }
+                @Override public void onCaptureFailed(CameraCaptureSession s, CaptureRequest r, android.hardware.camera2.CaptureFailure f) { memotret = false; lepasFokus(); }
             }, latar);
         } catch (CameraAccessException e) { gagal(); }
         catch (RuntimeException e) { gagal(); }
+    }
+
+    /** Kembali ke fokus otomatis biasa untuk halaman berikutnya. */
+    private void lepasFokus() {
+        if (!bisaFokus || sesi == null || !hidup) return;
+        try {
+            pratinjau.set(CaptureRequest.CONTROL_AF_TRIGGER, CaptureRequest.CONTROL_AF_TRIGGER_CANCEL);
+            sesi.capture(pratinjau.build(), null, latar);
+            pratinjau.set(CaptureRequest.CONTROL_AF_TRIGGER, CaptureRequest.CONTROL_AF_TRIGGER_IDLE);
+            ulangi();
+        } catch (CameraAccessException e) { /* kamera sudah ditutup */ }
+        catch (RuntimeException e) { /* kamera sudah ditutup */ }
     }
 
     private void terima(ImageReader r) {

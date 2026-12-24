@@ -692,11 +692,16 @@ public class Utama extends Dasar {
             int w = b.getWidth(), h = b.getHeight();
             int[] px = new int[w * h];
             b.getPixels(px, 0, w, 0, 0, w, h);
-                        float[] q = Mesin.cariKertas(px, w, h);
+            float[] q = Mesin.cariKertas(px, w, h);
             if (q != null && q[8] < 0.40f) q = null;
-            if (q == null && perkiraan != null) { // pakai yang terlihat di pratinjau
-                q = new float[8];
-                for (int n = 0; n < 8; n++) q[n] = perkiraan[n] * (n % 2 == 0 ? w - 1 : h - 1);
+            if (perkiraan != null) {
+                // Dari kamera aplikasi: kotak yang terlihat di layar saat memotret yang dipakai, dirapatkan ke tepi
+                // di foto besar. Hasil cari ulang hanya dipakai kalau hampir sama dengan kotak itu.
+                float[] p = new float[8];
+                for (int n = 0; n < 8; n++) p[n] = perkiraan[n] * (n % 2 == 0 ? w : h);
+                float beda = 0, diag = (float) Math.hypot(w, h);
+                if (q != null) for (int n = 0; n < 4; n++) beda = Math.max(beda, (float) Math.hypot(q[n * 2] - p[n * 2], q[n * 2 + 1] - p[n * 2 + 1]) / diag);
+                if (q == null || beda > 0.04f) q = Mesin.rapikan(px, w, h, p);
             }
             return new Object[]{b, q == null ? Mesin.cariSudut(px, w, h) : java.util.Arrays.copyOf(q, 8), q != null};
         } }, new Hasil() { public void siap(Object o) { foto = (Bitmap) ((Object[]) o)[0]; sudut = (float[]) ((Object[]) o)[1];
