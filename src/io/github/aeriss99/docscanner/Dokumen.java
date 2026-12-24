@@ -1,0 +1,163 @@
+package io.github.aeriss99.docscanner;
+
+import android.content.Context;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import java.io.BufferedOutputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.List;
+
+/** Satu dokumen = satu folder berisi nama.txt dan hal_0001.jpg, hal_0002.jpg, dan seterusnya. */
+final class Dokumen {
+    static final int ASLI = 0, SEDANG = 1, KECIL = 2;
+    static final int BATAS_KECIL = 300 * 1000;
+
+    final File folder;
+
+    Dokumen(File folder) { this.folder = folder; }
+
+    static File induk(Context c) {
+        File f = new File(c.getFilesDir(), "dokumen");
+        f.mkdirs();
+        return f;
+    }
+
+    static Dokumen baru(Context c, String nama) throws IOException {
+        File f = new File(induk(c), String.valueOf(System.currentTimeMillis()));
+        if (!f.mkdirs()) throw new IOException("Folder tidak bisa dibuat");
+        Dokumen d = new Dokumen(f);
+        d.gantiNama(nama);
+        return d;
+    }
+
+    static List<Dokumen> semua(Context c) {
+        List<Dokumen> r = new ArrayList<Dokumen>();
+        File[] isi = induk(c).listFiles();
+        if (isi != null) for (File f : isi) {
+            Dokumen d = new Dokumen(f);
+            if (f.isDirectory() && !d.halaman().isEmpty()) r.add(d);
+        }
+        Collections.sort(r, new Comparator<Dokumen>() {
+            public int compare(Dokumen a, Dokumen b) { return b.folder.getName().compareTo(a.folder.getName()); }
+        });
+        return r;
+    }
+
+    String nama() {
+        try {
+            String s = new String(baca(new File(folder, "nama.txt")), "UTF-8").trim();
+            return s.isEmpty() ? "Tanpa nama" : s;
+        } catch (IOException e) { return "Tanpa nama"; }
+    }
+
+    void gantiNama(String s) throws IOException {
+        FileOutputStream o = new FileOutputStream(new File(folder, "nama.txt"));
+        try { o.write(s.getBytes("UTF-8")); } finally { o.close(); }
+    }
+
+    long waktu() {
+        try { return Long.parseLong(folder.getName()); } catch (NumberFormatException e) { return folder.lastModified(); }
+    }
+
+    List<File> halaman() {
+        List<File> r = new ArrayList<File>();
+        File[] isi = folder.listFiles();
+        if (isi != null) { Arrays.sort(isi); for (File f : isi) if (f.getName().startsWith("hal_") && f.getName().endsWith(".jpg")) r.add(f); }
+        return r;
+    }
+
+    private File berikutnya() {
+        List<File> h = halaman();
+        int n = h.isEmpty() ? 0 : Integer.parseInt(h.get(h.size() - 1).getName().substring(4, 8));
+        return new File(folder, String.format(java.util.Locale.US, "hal_%04d.jpg", n + 1));
+    }
+
+    void tambah(Bitmap b) throws IOException {
+        File jadi = berikutnya(), sementara = new File(folder, "sementara");
+        OutputStream o = new BufferedOutputStream(new FileOutputStream(sementara));
+        try { b.compress(Bitmap.CompressFormat.JPEG, 93, o); } finally { o.close(); }
+        if (!sementara.renameTo(jadi)) throw new IOException("Halaman tidak tersimpan");
+    }
+
+    /** Menukar isi dua halaman. */
+    static void tukar(File a, File b) throws IOException {
+        File t = new File(a.getParentFile(), "tukar");
+        if (!a.renameTo(t) || !b.renameTo(a) || !t.renameTo(b)) throw new IOException("Urutan gagal diubah");
+    }
+
+    void salinDari(Dokumen lain) throws IOException {
+        for (File f : lain.halaman()) salin(new FileInputStream(f), new FileOutputStream(berikutnya()));
+    }
+
+    void hapus() {
+        File[] isi = folder.listFiles();
+        if (isi != null) for (File f : isi) f.delete();
+        folder.delete();
+    }
+
+    /** Membuat PDF di folder berbagi. */
+    File pdf(Context c, int ukuran, String sandi) throws IOException {
+        synchronized (Dokumen.class) { return buatPdf(c, ukuran, sandi); }
+    }
+
+    private File buatPdf(Context c, int ukuran, String sandi) throws IOException {
+        String aman = nama().replaceAll("[^\\p{L}\\p{N} _-]", "").trim();
+        File f = new File(Penyedia.folder(c), (aman.isEmpty() ? "Dokumen" : aman) + ".pdf");
+        if (ukuran == ASLI) tulisPdf(f, 0, 0, sandi);
+        else if (ukuran == SEDANG) tulisPdf(f, 1754, 72, sandi);
+        else {
+            int[][] coba = {{1600, 60}, {1400, 50}, {1240, 42}, {1100, 34}, {960, 26}};
+            for (int[] k : coba) { tulisPdf(f, k[0], k[1], sandi); if (f.length() <= BATAS_KECIL) break; }
+        }
+        return f;
+    }
+
+    private void tulisPdf(File f, int sisi, int mutu, String sandi) throws IOException {
+        OutputStream o = new BufferedOutputStream(new FileOutputStream(f));
+        try {
+            TulisPdf p = new TulisPdf(o, sandi);
+            for (File h : halaman()) {
+                if (sisi == 0) {
+                    BitmapFactory.Options u = new BitmapFactory.Options();
+                    u.inJustDecodeBounds = true;
+                    BitmapFactory.decodeFile(h.getPath(), u);
+                    p.tambah(baca(h), u.outWidth, u.outHeight);
+                    continue;
+                }
+                Bitmap b = BitmapFactory.decodeFile(h.getPath());
+                if (b == null) throw new IOException("Halaman rusak");
+                float k = Math.min(1f, (float) sisi / Math.max(b.getWidth(), b.getHeight()));
+                Bitmap s = Bitmap.createScaledBitmap(b, Math.max(1, Math.round(b.getWidth() * k)), Math.max(1, Math.round(b.getHeight() * k)), true);
+                ByteArrayOutputStream j = new ByteArrayOutputStream();
+                s.compress(Bitmap.CompressFormat.JPEG, mutu, j);
+                p.tambah(j.toByteArray(), s.getWidth(), s.getHeight());
+                if (s != b) s.recycle();
+                b.recycle();
+            }
+            p.tutup();
+        } finally { o.close(); }
+    }
+
+    static byte[] baca(File f) throws IOException {
+        ByteArrayOutputStream o = new ByteArrayOutputStream();
+        salin(new FileInputStream(f), o);
+        return o.toByteArray();
+    }
+
+    static void salin(InputStream i, OutputStream o) throws IOException {
+        try {
+            byte[] b = new byte[65536];
+            for (int n; (n = i.read(b)) > 0; ) o.write(b, 0, n);
+        } finally { i.close(); o.close(); }
+    }
+}

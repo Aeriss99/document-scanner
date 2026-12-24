@@ -1,0 +1,8 @@
+<resources>
+  <color name="kuning">#ffd447</color>
+  <style name="Tema" parent="@android:style/Theme.Material.Light.NoActionBar">
+    <item name="android:colorPrimary">#2340e0</item>
+    <item name="android:colorAccent">#2340e0</item>
+    <item name="android:windowBackground">@android:color/white</item>
+  </style>
+</resources>
