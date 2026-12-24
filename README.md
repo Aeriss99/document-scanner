@@ -7,8 +7,9 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Aeriss99/document-scanner/raw/main/release/DocumentScanner.apk"><b>⬇ Download the APK</b></a>
-  &nbsp;·&nbsp; version 1.0 &nbsp;·&nbsp; 195 KB
+  <a href="https://github.com/Aeriss99/document-scanner/releases/latest/download/DocumentScanner.apk"><b>⬇ Download the APK</b></a>
+  &nbsp;·&nbsp;
+  <a href="https://github.com/Aeriss99/document-scanner/releases">All releases</a>
 </p>
 
 ![Design preview](docs/desain.png)
@@ -19,7 +20,7 @@
 
 Requires Android 7.0 or newer.
 
-1. On your phone, open the [download link](https://github.com/Aeriss99/document-scanner/raw/main/release/DocumentScanner.apk) and download `DocumentScanner.apk`.
+1. On your phone, open the [download link](https://github.com/Aeriss99/document-scanner/releases/latest/download/DocumentScanner.apk) and download `DocumentScanner.apk`.
 2. Open the downloaded file from your notifications or the **Files / Downloads** app.
 3. If Android asks, allow your browser or file manager to **install unknown apps**, then go back and tap **Install**.
 4. Open **Document Scanner** and allow camera access when asked.
