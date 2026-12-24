@@ -69,7 +69,7 @@ java -cp tes/kelas TesMesin foto.jpg tes/hasil
 
 ## Status
 
-Versi 0.3.1, masih tahap percobaan. Belum ada OCR dan mode buku.
+Versi 0.3.2, masih tahap percobaan. Belum ada OCR dan mode buku.
 
 PDF dari HP yang digabung atau dikompres diubah jadi gambar, jadi teksnya tidak bisa disalin lagi.
 

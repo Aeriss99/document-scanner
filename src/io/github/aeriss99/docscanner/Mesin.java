@@ -475,6 +475,7 @@ public final class Mesin {
         }
         int[] out = new int[n];
         float ax = (float) sw / w, ay = (float) sh / h;
+        byte[] terang = kuat ? null : new byte[n]; // terang relatif terhadap kertas, 255 = kertas
         for (int y = 0; y < h; y++) {
             float fy = Math.max(0, Math.min(sh - 1.001f, (y + 0.5f) * ay - 0.5f));
             int iy = (int) fy;
@@ -488,9 +489,10 @@ public final class Mesin {
                 float G = bagi(c >> 8 & 255, latar[1], i, sw, tx, ty);
                 float B = bagi(c & 255, latar[2], i, sw, tx, ty);
                 out[y * w + x] = nada(R, G, B, kuat);
+                if (!kuat) terang[y * w + x] = (byte) (int) ((0.299f * R + 0.587f * G + 0.114f * B) * 255);
             }
         }
-        if (kuat) bersihkanBintik(out, w, h); else redamBintik(out, w, h);
+        if (kuat) bersihkanBintik(out, w, h); else { redamBintik(out, w, h); kuatkanGaris(out, terang, w, h); }
         bersihkanPinggir(out, w, h);
         // Pinggiran tipis sering berisi sisa meja atau bayangan, jadi diputihkan.
         int t = Math.max(1, Math.round(Math.min(w, h) * 0.008f));
@@ -533,6 +535,50 @@ public final class Mesin {
     private static float langkah(float a, float b, float x) {
         float t = langkahLurus(a, b, x);
         return t * t * (3 - 2 * t);
+    }
+
+    /**
+     * Garis buku dan pensil sering cuma sedikit lebih gelap dari kertas. Terang dirata-rata sepanjang arah
+     * mendatar dan tegak, jadi bintik hilang dan garis yang bersambung tetap terasa. Yang dipertegas hanya
+     * garis tipis yang kedua sisinya sama-sama terang; tepi bayangan tidak begitu.
+     */
+    private static void kuatkanGaris(int[] p, byte[] t, int w, int h) {
+        int r = Math.max(4, Math.max(w, h) / 260), g = Math.max(4, Math.max(w, h) / 290), m = Math.max(r, g) + 1;
+        byte[] datar = new byte[w * h], tegak = new byte[w * h];
+        int bagi = 2 * r + 1;
+        for (int y = 0; y < h; y++) {
+            int j = 0;
+            for (int x = 0; x < w; x++) {
+                j += t[y * w + x] & 255;
+                if (x >= bagi) j -= t[y * w + x - bagi] & 255;
+                if (x >= bagi - 1) datar[y * w + x - r] = (byte) (j / bagi);
+            }
+        }
+        int[] k = new int[w];
+        for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
+            k[x] += t[y * w + x] & 255;
+            if (y >= bagi) k[x] -= t[(y - bagi) * w + x] & 255;
+            if (y >= bagi - 1) tegak[(y - r) * w + x] = (byte) (k[x] / bagi);
+        }
+        for (int y = m; y < h - m; y++) for (int x = m; x < w - m; x++) {
+            int i = y * w + x, diri = t[i] & 255;
+            if (diri > 250) continue;
+            float d = Math.max(punggung(datar[i], datar[i - g * w], datar[i + g * w]), punggung(tegak[i], tegak[i - g], tegak[i + g]));
+            if (d < 5.5f) continue;
+            float yakin = langkah(5.5f, 11.5f, d) * langkah(0.35f, 0.75f, (244 - diri) / d);
+            int sasaran = (int) (255 - yakin * Math.min(112f, 56 + 2.6f * d));
+            int c = p[i], R = c >> 16 & 255, G = c >> 8 & 255, B = c & 255, lum = (R * 77 + G * 150 + B * 29) >> 8;
+            if (lum <= sasaran || lum == 0) continue;
+            float f = sasaran / (float) lum;
+            p[i] = 0xff000000 | (int) (R * f) << 16 | (int) (G * f) << 8 | (int) (B * f);
+        }
+    }
+
+    /** Seberapa gelap garis dibanding kedua sisinya. Sisi yang kebetulan berisi tulisan diabaikan. */
+    private static float punggung(byte tengah, byte kiri, byte kanan) {
+        int c = tengah & 255, a = kiri & 255, b = kanan & 255;
+        if (a < 205 && b < 205) return 0;
+        return (a < 205 ? b : b < 205 ? a : Math.min(a, b)) - c;
     }
 
     /** Meredam bintik kertas yang sangat pucat, tanpa menyentuh goresan yang bersambung. */
