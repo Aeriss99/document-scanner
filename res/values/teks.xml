@@ -111,9 +111,8 @@
   <string name="g_umum">Something went wrong</string>
   <string name="auto">Auto</string>
   <string name="manual">Manual</string>
-  <string name="k_cari">Point at the paper</string>
-  <string name="k_cari_ktp">Point at the card</string>
-  <string name="k_tahan">Hold still</string>
+  <string name="k_cari">Point the camera at the %s</string>
+  <string name="k_tahan">Document is sharp, hold still…</string>
   <string name="k_ambil">Got it</string>
   <string name="lampu">Light</string>
   <string name="ambil">Take photo</string>
@@ -139,4 +138,19 @@
   <string name="f_webp">Photo, smallest size</string>
   <string name="f_svg">Image at real paper size</string>
   <string name="gambar_tanpa_sandi">The password only applies to PDF. Images are shared without it.</string>
+  <string name="k_tahan_ktp">ID card is sharp, hold still…</string>
+  <string name="benda_ktp">ID card</string>
+  <string name="benda_dok">document</string>
+  <string name="k_dekat">Move closer to the %s</string>
+  <string name="k_mundur">Move back a little, the %s is cut off</string>
+  <string name="k_gelap">Too dark, turn on the flash</string>
+  <string name="k_gerak">Hold the phone steady</string>
+  <string name="k_fokus">Focusing on the %s…</string>
+  <string name="k_buram">Blurry, move back a little and hold</string>
+  <string name="k_siap">Looks sharp, tap the shutter</string>
+  <string name="dibuat_oleh">Made by</string>
+  <string name="dukung_ket">Document Scanner is free and its code is on GitHub. Like it? Give it a star.</string>
+  <string name="beri_bintang">★  Star on GitHub</string>
+  <string name="instagram">Instagram @%s</string>
+  <string name="g_tautan">No browser found to open the link</string>
 </resources>

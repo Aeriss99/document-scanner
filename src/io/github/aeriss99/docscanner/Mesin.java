@@ -814,14 +814,39 @@ public final class Mesin {
         // Kartu dan dokumen yang latarnya berwarna (KTP, SIM, brosur) tidak boleh diputihkan: cukup cahayanya yang dirapikan.
         boolean warna = mode != HITAM_PUTIH && berwarna(px, w, h);
         int[] m = warna ? halus(px, w, h) : murni(px, w, h, mode == BERSIH || mode == HITAM_PUTIH);
+        if (mode != HITAM_PUTIH) tajamkan(m, w, h, warna ? 0.35f : 0.6f);
         if (mode == MURNI || mode == BERSIH) return m;
         for (int i = 0; i < m.length; i++) {
             int c = m[i];
             int y = ((c >> 16 & 255) * 77 + (c >> 8 & 255) * 150 + (c & 255) * 29) >> 8;
-            if (mode == HITAM_PUTIH) y = y < 200 ? 0 : 255;
+            if (mode == HITAM_PUTIH) y = Math.round(255 * langkah(150f, 212f, y)); // tepi huruf halus, tidak bergerigi
+            else y = Math.round(255 * Math.min(1f, Math.max(0f, (y - 14) / 236f))); // abu-abu: hitam lebih pekat
             m[i] = 0xff000000 | y * 0x010101;
         }
         return m;
+    }
+
+    /**
+     * Penajaman tulisan: selisih dengan rata-rata 3x3 ditambahkan kembali. Kertas yang sudah putih tidak disentuh,
+     * supaya bintik tidak muncul lagi.
+     */
+    private static void tajamkan(int[] p, int w, int h, float kuat) {
+        if (w < 3 || h < 3) return;
+        int[] a = p.clone();
+        for (int y = 1; y < h - 1; y++) {
+            for (int x = 1; x < w - 1; x++) {
+                int i = y * w + x, c = a[i];
+                if ((c & 0xffffff) == 0xffffff && (a[i - 1] & a[i + 1] & a[i - w] & a[i + w] & 0xffffff) == 0xffffff) continue;
+                int r = 0, g = 0, b = 0;
+                for (int dy = -w; dy <= w; dy += w) for (int dx = -1; dx <= 1; dx++) { int v = a[i + dy + dx]; r += v >> 16 & 255; g += v >> 8 & 255; b += v & 255; }
+                int R = c >> 16 & 255, G = c >> 8 & 255, B = c & 255;
+                R = jepit8(R + kuat * (R - r / 9f)); G = jepit8(G + kuat * (G - g / 9f)); B = jepit8(B + kuat * (B - b / 9f));
+                p[i] = 0xff000000 | R << 16 | G << 8 | B;
+            }
+        }
+    }
+
+    private static int jepit8(float v) { return v <= 0 ? 0 : v >= 255 ? 255 : (int) (v + 0.5f);
     }
 
     /**
@@ -1022,8 +1047,9 @@ public final class Mesin {
 
     /** Pekat untuk tinta, lembut untuk goresan tipis, putih untuk kertas. */
     private static float lengkung(float l) {
+        // Satu lengkung mulus: tepi huruf bergradasi halus ke putih, tanpa pita abu-abu datar di sekelilingnya.
         float t = langkahLurus(0.28f, 0.945f, l);
-        return t < 0.70f ? 0.82f * langkah(0f, 1.05f, t) / langkah(0f, 1.05f, 0.70f) * 0.94f : campur(0.77f, 1f, (t - 0.70f) / 0.30f);
+        return (float) Math.pow(t, 1.6);
     }
 
     private static float campur(float a, float b, float t) { return a + (b - a) * t; }
@@ -1067,7 +1093,8 @@ public final class Mesin {
             float d = Math.max(punggung(datar[i], datar[i - g * w], datar[i + g * w]), punggung(tegak[i], tegak[i - g], tegak[i + g]));
             if (d < 5.5f) continue;
             float yakin = langkah(5.5f, 11.5f, d) * langkah(0.35f, 0.75f, (244 - diri) / d);
-            int sasaran = (int) (255 - yakin * Math.min(112f, 56 + 2.6f * d));
+            // Gelapnya mengikuti gelap asli titik itu, jadi garis tetap bergradasi di tepinya, bukan balok rata.
+            int sasaran = (int) (255 - yakin * Math.min(110f, Math.max(0, 250 - diri) * 2.4f));
             int c = p[i], R = c >> 16 & 255, G = c >> 8 & 255, B = c & 255, lum = (R * 77 + G * 150 + B * 29) >> 8;
             if (lum <= sasaran || lum == 0) continue;
             float f = sasaran / (float) lum;
@@ -1087,11 +1114,11 @@ public final class Mesin {
         int[] s = p.clone();
         for (int y = 2; y < h - 2; y++) for (int x = 2; x < w - 2; x++) {
             int i = y * w + x, g = s[i] >> 8 & 255;
-            if (g == 255 || g < 200) continue;
+            if (g == 255 || g < 172) continue; // bintik pucat yang terpencil
             int mendatar = 0, tegak = 0, kotak = 0;
             for (int k = -2; k <= 2; k++) { mendatar += s[i + k] >> 8 & 255; tegak += s[i + k * w] >> 8 & 255; }
             for (int dy = -1; dy <= 1; dy++) for (int dx = -1; dx <= 1; dx++) kotak += s[i + dy * w + dx] >> 8 & 255;
-            if (Math.min(mendatar, tegak) > 5 * 243 && kotak > 9 * 240) p[i] = 0xffffffff;
+            if (Math.min(mendatar, tegak) > 5 * 236 && kotak > 9 * 234) p[i] = 0xffffffff;
         }
     }
 

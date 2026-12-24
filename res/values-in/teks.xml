@@ -111,9 +111,8 @@
   <string name="g_umum">Terjadi kesalahan</string>
   <string name="auto">Otomatis</string>
   <string name="manual">Manual</string>
-  <string name="k_cari">Arahkan ke kertas</string>
-  <string name="k_cari_ktp">Arahkan ke kartu</string>
-  <string name="k_tahan">Tahan sebentar</string>
+  <string name="k_cari">Fokuskan kamera ke %s</string>
+  <string name="k_tahan">Dokumen terbaca jelas, tahan…</string>
   <string name="k_ambil">Oke, dapat</string>
   <string name="lampu">Lampu</string>
   <string name="ambil">Ambil foto</string>
@@ -139,4 +138,19 @@
   <string name="f_webp">Foto, paling hemat</string>
   <string name="f_svg">Gambar ukuran kertas asli</string>
   <string name="gambar_tanpa_sandi">Sandi hanya berlaku untuk PDF. Gambar dikirim tanpa sandi.</string>
+  <string name="k_tahan_ktp">KTP terbaca jelas, tahan…</string>
+  <string name="benda_ktp">KTP</string>
+  <string name="benda_dok">dokumen</string>
+  <string name="k_dekat">Dekatkan kamera ke %s</string>
+  <string name="k_mundur">Mundurkan sedikit, %s terpotong</string>
+  <string name="k_gelap">Terlalu gelap, nyalakan lampu</string>
+  <string name="k_gerak">Tahan HP supaya tidak goyang</string>
+  <string name="k_fokus">Memfokuskan ke %s…</string>
+  <string name="k_buram">Gambar buram, jauhkan sedikit lalu tahan</string>
+  <string name="k_siap">Sudah jelas, tekan tombol foto</string>
+  <string name="dibuat_oleh">Dibuat oleh</string>
+  <string name="dukung_ket">Document Scanner gratis dan kodenya terbuka di GitHub. Suka aplikasinya? Bantu dengan memberi bintang.</string>
+  <string name="beri_bintang">★  Beri bintang di GitHub</string>
+  <string name="instagram">Instagram @%s</string>
+  <string name="g_tautan">Tidak ada browser untuk membuka tautan</string>
 </resources>

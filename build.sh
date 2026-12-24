@@ -18,6 +18,13 @@ dalvik-exchange --dex --min-sdk-version=24 --output="$K/classes.dex" "$K/kelas"
 echo "4/5 Merapikan"
 zipalign -f -p 4 "$K/mentah.apk" "$K/rapi.apk"
 echo "5/5 Menandatangani"
+# Rilis resmi: RILIS_KS=/jalan/ke/kunci.jks RILIS_PASS=sandi ./build.sh (kunci rilis tidak pernah masuk repo).
+if [ -n "${RILIS_KS:-}" ]; then
+  apksigner sign --ks "$RILIS_KS" --ks-pass env:RILIS_PASS --key-pass env:RILIS_PASS --out DocumentScanner.apk "$K/rapi.apk"
+  rm -f DocumentScanner.apk.idsig
+  echo "Selesai (rilis): $(pwd)/DocumentScanner.apk"
+  exit 0
+fi
 if [ ! -f kunci-tes.jks ]; then
   keytool -genkeypair -keystore kunci-tes.jks -storetype PKCS12 -storepass android -keypass android -alias tes -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Document Scanner Test" >/dev/null 2>&1
 fi

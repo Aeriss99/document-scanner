@@ -35,7 +35,7 @@ import java.util.Arrays;
  */
 public class KameraView extends FrameLayout implements TextureView.SurfaceTextureListener {
     interface Pendengar {
-        int CARI = 0, TAHAN = 1, AMBIL = 2, GANTI = 3;
+        int CARI = 0, TAHAN = 1, AMBIL = 2, GANTI = 3, DEKAT = 4, MUNDUR = 5, GELAP = 6, GERAK = 7, FOKUS = 8, BURAM = 9;
         void keadaan(int k);
         void siap(boolean adaLampu);
         void foto(byte[] jpeg, float[] sudut);
@@ -70,6 +70,8 @@ public class KameraView extends FrameLayout implements TextureView.SurfaceTextur
     private float[] terakhir;
     private long mulaiDiam, bolehLagi;
     private int hilang, keadaanKini = -1;
+    private float tajamMaks;
+    private long tajamWaktu;
     private boolean tungguGanti; // jangan memotret halaman yang sama dua kali
     private float[] awal;
     private volatile float[] sudutKini;
@@ -343,13 +345,14 @@ public class KameraView extends FrameLayout implements TextureView.SurfaceTextur
         finally { if (i != null) i.close(); }
 
         long kini = SystemClock.elapsedRealtime();
+        float terang = rataTerang(px);
         float[] q = Mesin.cariKertas(px, AW, AH);
-        boolean ada = q != null && q[8] > 0.42f && luas(q) > AW * AH * 0.12f;
+        boolean ada = q != null && q[8] > 0.42f && luas(q) > AW * AH * 0.06f;
         if (!ada) {
             if (++hilang > 4) { terakhir = null; sudutKini = null; garis.atur(null, 0); }
             mulaiDiam = 0;
             if (hilang > 4) tungguGanti = false;
-            umumkan(tungguGanti ? Pendengar.GANTI : Pendengar.CARI);
+            umumkan(terang < 50 && !lampu ? Pendengar.GELAP : tungguGanti ? Pendengar.GANTI : Pendengar.CARI);
             return;
         }
         hilang = 0;
@@ -367,14 +370,29 @@ public class KameraView extends FrameLayout implements TextureView.SurfaceTextur
             if (awal == null) awal = n.clone();
             for (int k = 0; k < 8; k++) if (Math.abs(n[k] - awal[k]) > 0.12f) tungguGanti = false;
         }
-        boolean diam = terakhir != null && beda < 0.022f && fokus;
+        // Arahan untuk pengguna, dari yang paling perlu diperbaiki dulu.
+        float tj = tajam(px, q);
+        if (kini - tajamWaktu > 3000) tajamMaks *= 0.6f;
+        if (tj > tajamMaks) { tajamMaks = tj; tajamWaktu = kini; }
+        boolean terpotong = false;
+        for (int k = 0; k < 4; k++) if (n[k * 2] < 0.012f || n[k * 2] > 0.988f || n[k * 2 + 1] < 0.009f || n[k * 2 + 1] > 0.991f) terpotong = true;
+        boolean kecil = luas(q) < AW * AH * 0.22f;
+        boolean buram = fokus && (tj < 4.5f || tj < tajamMaks * 0.35f);
+        int arahan = tungguGanti ? Pendengar.GANTI
+                : terang < 45 && !lampu ? Pendengar.GELAP
+                : terpotong ? Pendengar.MUNDUR
+                : kecil ? Pendengar.DEKAT
+                : terakhir != null && beda > 0.06f ? Pendengar.GERAK
+                : !fokus ? Pendengar.FOKUS
+                : buram ? Pendengar.BURAM : Pendengar.TAHAN;
+        boolean diam = terakhir != null && beda < 0.022f && fokus && !buram && !terpotong;
         terakhir = n;
         sudutKini = n;
         if (!diam || !otomatis || tungguGanti || kini < bolehLagi) mulaiDiam = 0;
         else if (mulaiDiam == 0) mulaiDiam = kini;
         float maju = mulaiDiam == 0 ? 0 : Math.min(1f, (kini - mulaiDiam) / (float) LAMA_DIAM);
         garis.atur(n, maju);
-        umumkan(tungguGanti ? Pendengar.GANTI : Pendengar.TAHAN);
+        umumkan(arahan);
         if (maju >= 1) {
             mulaiDiam = 0;
             layar.runOnUiThread(new Runnable() { public void run() { potret(); } });
@@ -386,6 +404,41 @@ public class KameraView extends FrameLayout implements TextureView.SurfaceTextur
         keadaanKini = k;
         layar.runOnUiThread(new Runnable() { public void run() { if (hidup) p.keadaan(k); } });
     }
+
+    private static float rataTerang(int[] px) {
+        long j = 0;
+        for (int i = 0; i < px.length; i += 3) { int c = px[i]; j += ((c >> 16 & 255) * 77 + (c >> 8 & 255) * 150 + (c & 255) * 29) >> 8; }
+        return j / (float) ((px.length + 2) / 3);
+    }
+
+    /**
+     * Ketajaman tulisan di dalam benda: rata-rata 10% perubahan terang paling tajam, dibagi terang setempat.
+     * Foto tajam sekitar 15 sampai 80, buram berat di bawah 4.
+     */
+    private static float tajam(int[] px, float[] q) {
+        float x0 = Math.min(Math.min(q[0], q[2]), Math.min(q[4], q[6])), x1 = Math.max(Math.max(q[0], q[2]), Math.max(q[4], q[6]));
+        float y0 = Math.min(Math.min(q[1], q[3]), Math.min(q[5], q[7])), y1 = Math.max(Math.max(q[1], q[3]), Math.max(q[5], q[7]));
+        int a = Math.max(1, (int) (x0 + (x1 - x0) * 0.15f)), b = Math.min(AW - 2, (int) (x1 - (x1 - x0) * 0.15f));
+        int c = Math.max(1, (int) (y0 + (y1 - y0) * 0.15f)), d = Math.min(AH - 2, (int) (y1 - (y1 - y0) * 0.15f));
+        if (b - a < 8 || d - c < 8) return 0;
+        int[] hist = new int[512];
+        long jt = 0;
+        int n = 0;
+        for (int y = c; y <= d; y++) for (int x = a; x <= b; x++) {
+            int p = y * AW + x;
+            int l = ab(px[p]) * 4 - ab(px[p - 1]) - ab(px[p + 1]) - ab(px[p - AW]) - ab(px[p + AW]);
+            hist[Math.min(511, Math.abs(l))]++;
+            jt += ab(px[p]);
+            n++;
+        }
+        int sisa = n / 10, v = 511;
+        long jum = 0;
+        int ambil = 0;
+        while (v > 0 && ambil < sisa) { int k = Math.min(hist[v], sisa - ambil); jum += (long) k * v; ambil += k; v--; }
+        return ambil == 0 ? 0 : jum / (float) ambil / (jt / (float) n + 24) * 100;
+    }
+
+    private static int ab(int c) { return ((c >> 16 & 255) * 77 + (c >> 8 & 255) * 150 + (c & 255) * 29) >> 8; }
 
     private static float luas(float[] q) {
         float a = 0;

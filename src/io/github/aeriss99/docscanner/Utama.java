@@ -333,6 +333,15 @@ public class Utama extends Dasar {
         if (n == 0) isi.addView(tengah(teks(kata.isEmpty() ? R.string.kosong : R.string.tak_ada, 15, REDUP, BIASA)), ukur(-1, -2, 16, 32, 16, 0));
     }
 
+    static final String PEMBUAT = "Aeriss99 (Lingga Ardyansyah)", INSTAGRAM = "lingga_ardyansyh",
+            REPO = "https://github.com/Aeriss99/document-scanner";
+
+    private void bukaTautan(String url) {
+        Intent i = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+        i.addCategory(Intent.CATEGORY_BROWSABLE);
+        buka(i, 0, R.string.g_tautan);
+    }
+
     private void pengaturan() {
         LinearLayout l = tumpuk(0);
         l.setPadding(dp(24), dp(12), dp(24), 0);
@@ -350,10 +359,19 @@ public class Utama extends Dasar {
             } }), ukur(-1, 48, 0, 0, 0, 8));
         }
         l.addView(teks(R.string.privasi, 14, TINTA, BIASA), ukur(-1, -2, 0, 10, 0, 0));
+        // Pembuat dan tautan. Aplikasi tetap tanpa izin internet: tautan dibuka di browser HP.
+        l.addView(teks(R.string.dibuat_oleh, 14, REDUP, TEBAL), ukur(-1, -2, 0, 18, 0, 4));
+        l.addView(teks(PEMBUAT, 16, TINTA, HITAM), ukur(-1, -2, 0, 0, 0, 2));
+        l.addView(teks(R.string.dukung_ket, 13, REDUP, BIASA), ukur(-1, -2, 0, 0, 0, 10));
+        l.addView(pil(getString(R.string.beri_bintang), KUNING, TINTA, new Runnable() { public void run() { bukaTautan(REPO); } }), ukur(-1, 46, 0, 0, 0, 8));
+        l.addView(pil(getString(R.string.instagram, INSTAGRAM), MUDA, BIRU, new Runnable() { public void run() { bukaTautan("https://instagram.com/" + INSTAGRAM); } }), ukur(-1, 46, 0, 0, 0, 0));
         String versi = "";
         try { versi = getPackageManager().getPackageInfo(getPackageName(), 0).versionName; } catch (Exception e) { /* tidak penting */ }
         l.addView(teks(getString(R.string.versi, versi), 13, REDUP, BIASA), ukur(-1, -2, 0, 10, 0, 0));
-        kotak[0] = new AlertDialog.Builder(this).setTitle(R.string.pengaturan).setView(l).setPositiveButton(R.string.tutup, null).show();
+        l.setPadding(dp(24), dp(12), dp(24), dp(8));
+        ScrollView gulir = new ScrollView(this);
+        gulir.addView(l);
+        kotak[0] = new AlertDialog.Builder(this).setTitle(R.string.pengaturan).setView(gulir).setPositiveButton(R.string.tutup, null).show();
     }
 
     // ================================================================ gabung dan kompres
@@ -492,7 +510,7 @@ public class Utama extends Dasar {
         LinearLayout l = tumpuk(0);
 
         FrameLayout bidik = new FrameLayout(this);
-        final TextView pil = tengah(teks(modeKtp ? R.string.k_cari_ktp : R.string.k_cari, 14, TINTA, TEBAL));
+        final TextView pil = tengah(teks(getString(R.string.k_cari, getString(modeKtp ? R.string.benda_ktp : R.string.benda_dok)), 14, TINTA, TEBAL));
         final View tombolLampu = bulat(R.drawable.ic_kilat, R.string.lampu, lampu ? KUNING : 0xb811163a, lampu ? TINTA : PUTIH, 22, null);
         tombolLampu.setOnClickListener(new View.OnClickListener() { public void onClick(View x) {
             lampu = !lampu;
@@ -503,7 +521,18 @@ public class Utama extends Dasar {
         kamera = new KameraView(this, modeKtp ? ktpDepan != null : folderDokumen != null, new KameraView.Pendengar() {
             public void keadaan(int k) {
                 if (k == GANTI) { pil.setText(modeKtp ? R.string.k_balik : R.string.k_ganti); return; }
-                pil.setText(k == CARI ? (modeKtp ? R.string.k_cari_ktp : R.string.k_cari) : k == TAHAN ? (otomatis ? R.string.k_tahan : R.string.ambil) : R.string.k_ambil);
+                String benda = getString(modeKtp ? R.string.benda_ktp : R.string.benda_dok);
+                switch (k) {
+                    case CARI: pil.setText(getString(R.string.k_cari, benda)); break;
+                    case DEKAT: pil.setText(getString(R.string.k_dekat, benda)); break;
+                    case MUNDUR: pil.setText(getString(R.string.k_mundur, benda)); break;
+                    case GELAP: pil.setText(R.string.k_gelap); break;
+                    case GERAK: pil.setText(R.string.k_gerak); break;
+                    case FOKUS: pil.setText(getString(R.string.k_fokus, benda)); break;
+                    case BURAM: pil.setText(R.string.k_buram); break;
+                    case TAHAN: pil.setText(otomatis ? getString(modeKtp ? R.string.k_tahan_ktp : R.string.k_tahan) : getString(R.string.k_siap)); break;
+                    default: pil.setText(R.string.k_ambil);
+                }
             }
             public void siap(boolean ada) {
                 tombolLampu.setVisibility(ada ? View.VISIBLE : View.INVISIBLE);
